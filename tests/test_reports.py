@@ -1,11 +1,13 @@
 import unittest
 from datetime import date
 
-from app.models import BillingCycle, Envelope, LapseImpact, Subscription
+from app.models import BillingCycle, Envelope, Goal, LapseImpact, Subscription
 from app.reports.email_html import alert_html, month_html, text_html
-from app.reports.text import alert_report, month_report
+from app.reports.text import alert_report, month_email_text, month_report, next_steps
 from app.services.alerts import Alert
 from app.services.closing import CategoryResult, EnvelopeResult, MonthSummary
+from app.services.goals import GoalForecast
+from app.services.insights import CategoryChange, MonthInsights
 
 TODAY = date(2030, 1, 15)
 RED = "#b42318"
@@ -30,6 +32,22 @@ def make_summary(**changes) -> MonthSummary:
     return MonthSummary(**(values | changes))
 
 
+def make_insights(**changes) -> MonthInsights:
+    values = {
+        "month": "2030-01",
+        "is_closed": False,
+        "spent": 40_000,
+        "planned": 50_000,
+        "previous_month": "2029-12",
+        "changes": [],
+        "goals": [],
+        "large_payments": [],
+        "unpaid_count": 0,
+        "short_envelopes": [],
+    }
+    return MonthInsights(**(values | changes))
+
+
 class AlertHtmlTest(unittest.TestCase):
     def test_says_when_each_payment_is_due(self):
         cases = [
@@ -52,6 +70,13 @@ class AlertHtmlTest(unittest.TestCase):
         self.assertIn("1 payment needs attention", alert_html([alert], TODAY))
         self.assertIn("2 payments need attention", alert_html([alert, alert], TODAY))
 
+    def test_total_adds_up_every_payment(self):
+        alerts = [make_alert(TODAY), make_alert(TODAY)]
+
+        self.assertIn("₹199.00", alert_html(alerts, TODAY))
+        self.assertIn("₹199.00", alert_report(alerts, TODAY).splitlines()[-1])
+        self.assertEqual(alert_report([], TODAY), "")
+
     def test_consequence_is_shown(self):
         html = alert_html([make_alert(TODAY, LapseImpact.data_loss)], TODAY)
 
@@ -65,7 +90,7 @@ class AlertHtmlTest(unittest.TestCase):
 
 class MonthReportTest(unittest.TestCase):
     def test_empty_sections_are_left_out(self):
-        html = month_html("2030-01", make_summary())
+        html = month_html("2030-01", make_summary(), make_insights())
 
         self.assertIn("January 2030", html)
         self.assertNotIn("Goals", html)
@@ -76,16 +101,17 @@ class MonthReportTest(unittest.TestCase):
         short = [EnvelopeResult(Envelope(name="Repairs"), opening=0, added=100, spent=200)]
 
         # The example received more income than planned, which is not a problem.
-        self.assertNotIn(RED, month_html("2030-01", make_summary()))
-        self.assertIn(RED, month_html("2030-01", make_summary(categories=overspent)))
-        self.assertIn(RED, month_html("2030-01", make_summary(envelopes=short)))
+        self.assertNotIn(RED, month_html("2030-01", make_summary(), make_insights()))
+        summary = make_summary(categories=overspent)
+        self.assertIn(RED, month_html("2030-01", summary, make_insights()))
+        self.assertIn(RED, month_html("2030-01", make_summary(envelopes=short), make_insights()))
 
     def test_text_and_html_show_the_same_notes(self):
         cycle = make_alert(TODAY).cycle
         cycle.subscription = Subscription(name="Music")
         summary = make_summary(flexible_received=70_000, unpaid=[cycle])
 
-        for report in (month_report(summary), month_html("2030-01", summary)):
+        for report in (month_report(summary), month_html("2030-01", summary, make_insights())):
             self.assertIn("Flexible income to assign: ₹700.00", report)
             self.assertIn("Unpaid: Music, due 15 January 2030", report)
 
@@ -95,14 +121,93 @@ class MonthReportTest(unittest.TestCase):
         self.assertEqual({len(first), len(income), len(food)}, {75})
 
 
+class MonthInsightsTest(unittest.TestCase):
+    def test_both_versions_show_everything(self):
+        goal = Goal(
+            name="Laptop <new>",
+            current_amount_paise=25_000,
+            target_amount_paise=100_000,
+        )
+        cycle = make_alert(date(2030, 2, 10)).cycle
+        cycle.subscription = Subscription(name="Insurance")
+        insights = make_insights(
+            changes=[CategoryChange("Food", 5_000), CategoryChange("Fuel", -2_000)],
+            goals=[(goal, GoalForecast(1_000, False, date(2031, 3, 1)))],
+            large_payments=[cycle],
+        )
+        text = month_email_text(make_summary(), insights)
+        html = month_html("2030-01", make_summary(), insights)
+
+        for expected in (
+            "You spent ₹400.00 of the ₹500.00 you planned, so ₹100.00 is left.",
+            "Compared with December 2029",
+            "₹50.00 more",
+            "₹20.00 less",
+            "25%, reached by Mar 2031",
+            "₹99.50 on 10 February 2030",
+            "pennywise close 2030-01",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+                self.assertIn(expected, html)
+        self.assertIn("Laptop &lt;new&gt;", html)
+
+    def test_result_says_how_much_was_overspent(self):
+        text = month_email_text(make_summary(), make_insights(spent=60_000))
+
+        expected = "You spent ₹600.00, which is ₹100.00 more than the ₹500.00 you planned."
+        self.assertIn(expected, text)
+
+    def test_empty_blocks_are_left_out(self):
+        text = month_email_text(make_summary(), make_insights())
+
+        for title in ("Compared", "Goal progress", "Large payments"):
+            self.assertNotIn(title, text)
+
+    def test_next_steps_say_what_is_left_before_closing(self):
+        short = EnvelopeResult(Envelope(name="Repairs"), opening=0, added=100, spent=300)
+        result = next_steps(make_insights(unpaid_count=2, short_envelopes=[short]))
+
+        self.assertEqual(result.intro, "Before you close January 2030:")
+        self.assertEqual(
+            [step.command for step in result.steps],
+            [
+                "pennywise tx list 2030-01",
+                'pennywise subs pay "NAME"',
+                "pennywise plan save FILE",
+                "pennywise close 2030-01",
+            ],
+        )
+        self.assertIn("2 payments are still unpaid", result.steps[1].text)
+        self.assertIn("Repairs envelope is ₹2.00 short", result.steps[2].text)
+
+    def test_one_unpaid_payment_reads_naturally(self):
+        steps = next_steps(make_insights(unpaid_count=1)).steps
+
+        self.assertIn("1 payment is still unpaid", steps[1].text)
+
+    def test_ready_month_only_needs_a_check_and_the_close(self):
+        self.assertEqual(len(next_steps(make_insights()).steps), 2)
+
+    def test_closed_month_has_nothing_left_to_do(self):
+        insights = make_insights(is_closed=True, unpaid_count=2)
+
+        self.assertEqual(next_steps(insights).steps, [])
+        for report in (
+            month_email_text(make_summary(), insights),
+            month_html("2030-01", make_summary(), insights),
+        ):
+            self.assertIn("January 2030 is closed. There is nothing left to do.", report)
+
+
 class OtherTextTest(unittest.TestCase):
     def test_piped_text_is_escaped(self):
         self.assertIn("a &lt; b", text_html("Notes", "a < b"))
 
-    def test_alert_text_keeps_one_line_per_payment(self):
+    def test_alert_text_has_one_line_per_payment_and_a_total(self):
         text = alert_report([make_alert(TODAY), make_alert(TODAY)], TODAY)
 
-        self.assertEqual(len(text.splitlines()), 2)
+        self.assertEqual(len(text.splitlines()), 3)
 
 
 if __name__ == "__main__":

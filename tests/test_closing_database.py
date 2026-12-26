@@ -19,6 +19,7 @@ from app.services.closing import (
 )
 from app.services.envelopes import spent_since_close
 from app.services.goals import contribute
+from app.services.insights import large_payments, month_insights
 from app.services.planning import build_plan, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
 from app.services.transactions import build_transaction, pay_cycle
@@ -168,6 +169,48 @@ class CloseMonthTest(DatabaseTestCase):
         self.assertEqual([e.balance for e in before.envelopes], [20_000 - 15_000])
         february_now = summarise_month(self.session, february, self.subscriptions)
         self.assertEqual([e.balance for e in february_now.envelopes], [5_000 + 20_000 - 3_000])
+
+    def test_insights_compare_with_the_month_before(self):
+        def insights():
+            plan, summary = self.summarise()
+            return month_insights(self.session, plan, summary, self.subscriptions, AFTER)
+
+        self.spend("300", category="Household")
+        self.assertEqual(insights().changes, [])  # December has no plan
+
+        self.plan_file.month = "2029-12"
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+        self.assertEqual(insights().changes, [])  # and no entries
+
+        self.spend("100", day=date(2029, 12, 5), category="Household")
+        changes = {change.name: change.difference for change in insights().changes}
+        self.assertEqual(changes, {"Household": 20_000, "Entertainment": 19_950})
+
+        result = insights()
+        self.assertEqual((result.spent, result.planned), (30_000 + 19_950, 930_000))
+        self.assertEqual([goal.name for goal, _ in result.goals], ["Rainy day fund"])
+        self.assertFalse(result.is_closed)
+
+    def test_month_with_only_subscription_costs_is_not_compared(self):
+        self.plan_file.month = "2030-02"
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+        self.spend("300", day=date(2030, 2, 5), category="Household")
+        plan = finished_plan(self.session, "2030-02", date(2030, 3, 1))
+        summary = summarise_month(self.session, plan, self.subscriptions)
+
+        # January has subscription costs, but nobody recorded what was spent.
+        insights = month_insights(
+            self.session, plan, summary, self.subscriptions, date(2030, 3, 1)
+        )
+
+        self.assertEqual(insights.changes, [])
+
+    def test_only_payments_for_several_months_are_large(self):
+        found = large_payments(self.subscriptions, date(2031, 1, 1), date(2031, 3, 1))
+
+        self.assertEqual(
+            [(c.subscription.name, c.due_date) for c in found], [("Magazine", date(2031, 1, 1))]
+        )
 
     def test_overspent_envelope_stops_the_close(self):
         self.spend("250", envelope="Repairs")

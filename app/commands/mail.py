@@ -12,9 +12,10 @@ from app.core.db import SessionLocal
 from app.core.mail import build_message, send_message
 from app.core.months import month_of
 from app.reports.email_html import alert_html, month_html, text_html
-from app.reports.text import alert_report, month_report
+from app.reports.text import alert_report, month_email_text
 from app.services.alerts import payment_alerts
 from app.services.closing import finished_plan, summarise_month
+from app.services.insights import month_insights
 from app.services.subscriptions import synced_subscriptions
 
 mail_app = typer.Typer(no_args_is_help=True, help="Email reports to the addresses in MAIL_TO.")
@@ -46,8 +47,10 @@ def mail_summary(
     month = month or month_of(today.replace(day=1) - timedelta(days=1))
     with SessionLocal() as session:
         plan = finished_plan(session, month, today)
-        summary = summarise_month(session, plan, synced_subscriptions(session, today))
-        text, html = month_report(summary), month_html(month, summary)
+        subscriptions = synced_subscriptions(session, today)
+        summary = summarise_month(session, plan, subscriptions)
+        insights = month_insights(session, plan, summary, subscriptions, today)
+        text, html = month_email_text(summary, insights), month_html(month, summary, insights)
     _send(f"summary of {month}", text, html)
 
 

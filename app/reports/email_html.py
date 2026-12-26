@@ -4,17 +4,24 @@ from datetime import date
 from html import escape
 
 from app.core.money import format_inr
-from app.core.months import month_bounds
 from app.reports.text import (
     LAPSE_NOTES,
+    Block,
+    NextSteps,
     Row,
     Section,
+    headline,
+    insight_blocks,
     long_date,
+    month_name,
     month_notes,
     month_sections,
+    next_steps,
+    total_due,
 )
 from app.services.alerts import Alert
 from app.services.closing import MonthSummary
+from app.services.insights import MonthInsights
 
 TEXT, MUTED, WARNING, LINE = "#1f2937", "#6b7280", "#b42318", "#e5e7eb"
 CELL = f"padding:10px 0 10px 8px;border-bottom:1px solid {LINE};text-align:right;white-space:nowrap"
@@ -25,15 +32,18 @@ def alert_html(alerts: list[Alert], today: date) -> str:
     title = "1 payment needs attention"
     if len(alerts) > 1:
         title = f"{len(alerts)} payments need attention"
-    rows = "".join(_alert_row(alert, today) for alert in alerts)
+    rows = "".join(_alert_row(alert, today) for alert in alerts) + _total_row(alerts)
     hint = _muted('After paying, record it with: pennywise subs pay "NAME"')
     return _page(title, _table(rows) + hint)
 
 
-def month_html(month: str, summary: MonthSummary) -> str:
-    body = "".join(_section(section) for section in month_sections(summary))
+def month_html(month: str, summary: MonthSummary, insights: MonthInsights) -> str:
+    body = f'<p style="margin:0 0 24px;font-size:15px">{escape(headline(insights))}</p>'
+    body += "".join(_section(section) for section in month_sections(summary))
     body += "".join(_muted(note) for note in month_notes(summary))
-    return _page(f"{month_bounds(month)[0]:%B %Y}", body)
+    body += "".join(_block(block) for block in insight_blocks(insights))
+    body += _steps(next_steps(insights))
+    return _page(month_name(month), body)
 
 
 def text_html(title: str, text: str) -> str:
@@ -49,7 +59,7 @@ def _page(title: str, body: str) -> str:
         '<body style="margin:0;background:#ffffff">'
         '<div style="max-width:560px;margin:0 auto;padding:24px 16px;'
         f'font:14px/1.5 Arial,Helvetica,sans-serif;color:{TEXT}">'
-        f'<div style="font-size:12px;color:{MUTED}">Pennywise</div>'
+        f'<div style="font-size:12px;color:{MUTED}">Pennywise report</div>'
         f'<h1 style="margin:2px 0 20px;font-size:22px;line-height:1.3">{escape(title)}</h1>'
         f"{body}</div></body></html>"
     )
@@ -68,6 +78,39 @@ def _section(section: Section) -> str:
     )
     title = f'<tr><th style="{heading}">{escape(section.title)}</th>{columns}</tr>'
     return _table(title + "".join(_amount_row(row) for row in section.rows))
+
+
+def _block(block: Block) -> str:
+    rows = f'<tr><th colspan="2" style="{NAME_CELL};font-size:15px">{escape(block.title)}</th></tr>'
+    details_cell = f"{NAME_CELL};text-align:right;padding-left:12px"
+    for name, details in block.lines:
+        rows += (
+            f'<tr><td style="{NAME_CELL}">{escape(name)}</td>'
+            f'<td style="{details_cell}">{escape(details)}</td></tr>'
+        )
+    return f'<div style="margin-top:24px">{_table(rows)}</div>'
+
+
+def _steps(next_steps: NextSteps) -> str:
+    items = "".join(
+        f'<li style="margin-bottom:12px">{escape(step.text)}<br>'
+        f'<code style="font-size:12px;color:{MUTED}">{escape(step.command)}</code></li>'
+        for step in next_steps.steps
+    )
+    return (
+        '<div style="font-size:15px;font-weight:bold;margin-bottom:8px">Next steps</div>'
+        f'<div style="font-size:13px;margin-bottom:12px">{escape(next_steps.intro)}</div>'
+        f'<ol style="margin:0;padding-left:20px;font-size:13px">{items}</ol>'
+    )
+
+
+def _total_row(alerts: list[Alert]) -> str:
+    amount = format_inr(total_due(alerts))
+    style = "padding:12px 0;font-size:15px;font-weight:bold"
+    return (
+        f'<tr><td style="{style}">Total due</td>'
+        f'<td style="{style};text-align:right;white-space:nowrap">{amount}</td></tr>'
+    )
 
 
 def _amount_row(row: Row) -> str:

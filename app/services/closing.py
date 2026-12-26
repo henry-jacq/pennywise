@@ -134,6 +134,15 @@ def close_month(session: Session, plan: AllocationPlan, summary: MonthSummary) -
     plan.status = PlanStatus.closed
 
 
+def is_category_spending(transaction: Transaction) -> bool:
+    """An expense that is not paid from an envelope or for a subscription."""
+    return (
+        transaction.direction == TxnDirection.outflow
+        and transaction.envelope_id is None
+        and transaction.subscription_id is None
+    )
+
+
 def _accruals(subscriptions: Iterable[Subscription], month: str) -> list[Accrual]:
     """This month's share of every paid cycle. An unpaid cycle has not bought anything yet."""
     return [
@@ -171,12 +180,7 @@ def _category_results(
     planned = _planned(plan, PlanTargetType.category)
     actual: Counter[int] = Counter()
     for transaction in transactions:
-        is_plain_spending = (
-            transaction.direction == TxnDirection.outflow
-            and transaction.envelope_id is None
-            and transaction.subscription_id is None
-        )
-        if is_plain_spending:
+        if is_category_spending(transaction):
             actual[transaction.category_id] += transaction.amount_paise
     for accrual in accruals:
         actual[accrual.category_id] += accrual.amount_paise

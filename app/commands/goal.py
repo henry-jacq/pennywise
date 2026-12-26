@@ -10,6 +10,7 @@ from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import Goal
+from app.reports.text import goal_eta, goal_percent
 from app.services.closing import require_open_month
 from app.services.goals import GoalForecast, contribute, forecast
 from app.services.lookup import find_by_name
@@ -51,20 +52,8 @@ def _change_goal(name: str, amount_paise: int, day: date) -> None:
 
 
 def _print_goal(goal: Goal, result: GoalForecast) -> None:
-    percent = goal.current_amount_paise * 100 // goal.target_amount_paise
     saved, target = format_inr(goal.current_amount_paise), format_inr(goal.target_amount_paise)
-    typer.echo(f"{goal.name}: {saved} of {target} ({percent}%)")
+    typer.echo(f"{goal.name}: {saved} of {target} ({goal_percent(goal)}%)")
 
     source = "planned" if result.is_planned_pace else "actual"
-    typer.echo(f"  {format_inr(result.monthly_paise)} a month ({source}), {_eta(goal, result)}")
-
-
-def _eta(goal: Goal, result: GoalForecast) -> str:
-    if goal.remaining_paise == 0:
-        return "reached"
-    if result.reached_by is None:
-        return "not getting closer"
-    eta = f"reached by {result.reached_by:%b %Y}"
-    if goal.target_date and result.reached_by > goal.target_date:
-        return f"{eta}, later than your target of {goal.target_date:%b %Y}"
-    return eta
+    typer.echo(f"  {format_inr(result.monthly_paise)} a month ({source}), {goal_eta(goal, result)}")

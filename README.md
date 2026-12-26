@@ -14,6 +14,8 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-27:** The alert email shows the total due. The summary email adds the result, changes since the month
+  before, goal progress, large payments ahead and next steps.
 - **2026-12-27:** `mail summary` also works for a closed month.
 - **2026-12-26:** Added sync between devices through a shared folder.
 - **2026-12-26:** Added `db export` and `db import` for backups that hold only your data.
