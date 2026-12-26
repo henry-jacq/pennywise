@@ -174,3 +174,35 @@ class AllocationPlanCreate(InputModel):
         if gap < 0:
             raise ValueError(f"plan is over-allocated by {format_inr(-gap)}")
         return self
+
+
+class PlanFileLine(InputModel):
+    """One line of a plan file. It names exactly one category, envelope or goal."""
+
+    category: Name | None = None
+    envelope: Name | None = None
+    goal: Name | None = None
+    amount: NonNegativePaise
+
+    @property
+    def target(self) -> tuple[PlanTargetType, str]:
+        return self._named_targets()[0]
+
+    @model_validator(mode="after")
+    def names_one_target(self) -> Self:
+        if len(self._named_targets()) != 1:
+            raise ValueError("name exactly one category, envelope or goal")
+        return self
+
+    def _named_targets(self) -> list[tuple[PlanTargetType, str]]:
+        names = {
+            PlanTargetType.category: self.category,
+            PlanTargetType.envelope: self.envelope,
+            PlanTargetType.goal: self.goal,
+        }
+        return [(target_type, name) for target_type, name in names.items() if name]
+
+
+class PlanFile(InputModel):
+    month: Month
+    lines: list[PlanFileLine]

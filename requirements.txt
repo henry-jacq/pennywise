@@ -3,6 +3,7 @@ psycopg==3.3.11
 psycopg-binary==3.3.11
 pydantic==2.14.4
 python-dotenv==1.2.5
+PyYAML==6.0.5
 SQLAlchemy==2.1.10
 typer==0.30.0
 typing_extensions==4.16.0

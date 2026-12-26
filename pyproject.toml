@@ -13,7 +13,7 @@ dynamic = ["dependencies"]
 pennywise = "main:app"
 
 [tool.setuptools]
-py-modules = ["billing", "config", "db", "main", "money", "schemas", "seed"]
+py-modules = ["billing", "config", "db", "main", "money", "planning", "schemas", "seed"]
 packages = ["models"]
 
 [tool.setuptools.dynamic]

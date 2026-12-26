@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+import yaml
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,16 +23,22 @@ from billing import (
 from db import SessionLocal, init_db
 from models import CycleStatus, Subscription, SubscriptionStatus
 from money import format_inr, to_paise
+from planning import build_plan, load_plan_file
 from seed import load_seed_file, seed
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 db_app = typer.Typer(no_args_is_help=True, help="Set up the database.")
 subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
+plan_app = typer.Typer(no_args_is_help=True, help="Plan where each month's income goes.")
 app.add_typer(db_app, name="db")
 app.add_typer(subs_app, name="subs")
+app.add_typer(plan_app, name="plan")
 
 SeedFile = Annotated[
     Path, typer.Argument(exists=True, dir_okay=False, help="TOML file to load.")
+]
+PlanPath = Annotated[
+    Path, typer.Argument(exists=True, dir_okay=False, help="YAML plan to check.")
 ]
 Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
 
@@ -83,9 +90,7 @@ def db_seed(file: SeedFile) -> None:
         typer.echo(f"{file} is not valid TOML: {error}", err=True)
         raise typer.Exit(code=1)
     except ValidationError as error:
-        for problem in error.errors():
-            location = ".".join(str(part) for part in problem["loc"])
-            typer.echo(f"{location or 'file'}: {problem['msg']}", err=True)
+        _print_problems(error)
         raise typer.Exit(code=1)
 
     with SessionLocal.begin() as session:
@@ -184,6 +189,31 @@ def subs_accrual(year: Year) -> None:
     with SessionLocal.begin() as session:
         cost = cost_by_month(_synced_subscriptions(session, today), year)
     _print_year(year, cost, [""] * 12, today)
+
+
+@plan_app.command("validate")
+def plan_validate(file: PlanPath) -> None:
+    """Check that a plan uses exactly the month's income."""
+    try:
+        plan_file = load_plan_file(file)
+        with SessionLocal() as session:
+            plan = build_plan(session, plan_file)
+    except (yaml.YAMLError, UnicodeDecodeError) as error:
+        typer.echo(f"{file} is not valid YAML: {error}", err=True)
+        raise typer.Exit(code=1)
+    except ValidationError as error:
+        _print_problems(error)
+        raise typer.Exit(code=1)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"{plan.month}: all of {format_inr(plan.allocatable_income)} is allocated.")
+
+
+def _print_problems(error: ValidationError) -> None:
+    for problem in error.errors():
+        location = ".".join(str(part) for part in problem["loc"])
+        typer.echo(f"{location or 'file'}: {problem['msg']}", err=True)
 
 
 def _synced_subscriptions(session: Session, today: date) -> list[Subscription]:

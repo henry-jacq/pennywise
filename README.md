@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added `plan validate` to check a monthly plan.
 - **2026-12-26:** Added `subs pay` to mark payments as paid.
 - **2026-12-26:** Added the `subs upcoming`, `subs calendar` and `subs accrual` commands.
 - **2026-12-26:** Added setup steps and the `db init`, `db seed` and `subs list` commands.
@@ -50,11 +51,12 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise subs pay "Magazine"` | Marks the oldest unpaid payment as paid. Options: `--amount 1300`, `--on 2027-01-05` |
 | `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
+| `pennywise plan validate plan.example.yaml` | Checks that a plan uses exactly the month's income, or shows the gap |
 
 A late payment starts a new period on the day you paid, so later due dates move with it. An early
 payment keeps them as they were.
 
-All except `subs list` also plan payments 18 months ahead and save that plan.
+The `subs` commands, except `subs list`, also plan payments 18 months ahead and save that plan.
 
 ## Development
 
