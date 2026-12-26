@@ -25,7 +25,7 @@ mail_app = typer.Typer(no_args_is_help=True, help="Email reports to the addresse
 def mail_alerts() -> None:
     """Email the payments that need attention now. Sends nothing when there are none."""
     today = date.today()
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         alerts = payment_alerts(synced_subscriptions(session, today), today)
         text, html = alert_report(alerts, today), alert_html(alerts, today)
     if not alerts:
@@ -44,7 +44,7 @@ def mail_summary(
     """Email a finished month next to its plan, before you close it."""
     today = date.today()
     month = month or month_of(today.replace(day=1) - timedelta(days=1))
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         plan = plan_to_close(session, month, today)
         summary = summarise_month(session, plan, synced_subscriptions(session, today))
         text, html = month_report(summary), month_html(month, summary)

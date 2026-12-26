@@ -4,13 +4,13 @@ import os
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
-from sqlalchemy import Table, func, insert, select
+from sqlalchemy import Table, delete, func, insert, select
 from sqlalchemy.orm import Session
 
-from app.models import Base
+from app.models import Base, SyncState
 
 # Tables that others refer to come first, so rows can be added in this order.
-TABLES = Base.metadata.sorted_tables
+TABLES = [table for table in Base.metadata.sorted_tables if table is not SyncState.__table__]
 
 
 def _row_model(table: Table) -> type[BaseModel]:
@@ -56,6 +56,15 @@ def import_data(session: Session, data: BaseModel) -> int:
     return added
 
 
+def has_data(session: Session) -> bool:
+    return any(session.scalar(select(func.count()).select_from(table)) for table in TABLES)
+
+
+def clear_data(session: Session) -> None:
+    for table in reversed(TABLES):
+        session.execute(delete(table))
+
+
 def write_file(path: Path, data: BaseModel) -> None:
     """Only the current user may read the file. An existing one is never replaced."""
 
@@ -66,13 +75,15 @@ def write_file(path: Path, data: BaseModel) -> None:
         file.write(data.model_dump_json(indent=2))
 
 
-def read_file(path: Path) -> BaseModel:
+def read_file[Content: BaseModel](path: Path, content: type[Content] = DataFile) -> Content:
     try:
-        return DataFile.model_validate_json(path.read_bytes())
+        return content.model_validate_json(path.read_bytes())
     except ValidationError as error:
         first = error.errors()[0]
         location = ".".join(str(part) for part in first["loc"]) or "file"
-        raise ValueError(f"{path} is not a usable export. {location}: {first['msg']}") from None
+        raise ValueError(
+            f"{path} cannot be read by this version of Pennywise. {location}: {first['msg']}"
+        ) from None
 
 
 def _continue_ids(session: Session, table: Table) -> None:

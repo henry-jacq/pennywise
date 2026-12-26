@@ -1,5 +1,6 @@
 import os, inspect
 from dataclasses import dataclass, field
+from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -55,3 +56,23 @@ def mail_settings() -> MailSettings:
         password=password,
         to=os.getenv("MAIL_TO") or user,
     )
+
+
+def sync_folder() -> Path | None:
+    """None when this device does not share its data."""
+    folder = os.getenv("SYNC_FOLDER")
+    return Path(folder).expanduser() if folder else None
+
+
+@dataclass
+class SyncthingSettings:
+    url: str
+    api_key: str = field(repr=False)
+
+
+def syncthing_settings() -> SyncthingSettings | None:
+    """None when another tool keeps the sync folder up to date."""
+    api_key = os.getenv("SYNCTHING_API_KEY")
+    if not api_key:
+        return None
+    return SyncthingSettings(os.getenv("SYNCTHING_URL") or "http://127.0.0.1:8384", api_key)

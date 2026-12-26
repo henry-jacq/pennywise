@@ -50,7 +50,7 @@ def subs_upcoming(
     """Show payments that are due soon or overdue."""
     today = date.today()
     last_day = today + timedelta(days=days)
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         due = sorted(
             (cycle.due_date, subscription.name, cycle.expected_amount_paise)
             for subscription in synced_subscriptions(session, today)
@@ -70,7 +70,7 @@ def subs_upcoming(
 def subs_calendar(year: Year) -> None:
     """Show the cash needed each month and flag expensive months."""
     today = date.today()
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         cash = cash_by_month(synced_subscriptions(session, today), year)
     total = sum(cash)
     notes = [
@@ -85,7 +85,7 @@ def subs_calendar(year: Year) -> None:
 def subs_accrual(year: Year) -> None:
     """Show the cost of each month, with payments spread over what they cover."""
     today = date.today()
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         cost = cost_by_month(synced_subscriptions(session, today), year)
     _print_year(year, cost, [""] * 12, today)
 
@@ -108,7 +108,7 @@ def subs_review() -> None:
 def subs_alerts() -> None:
     """Show payments that need attention now, worst consequence first."""
     today = date.today()
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         alerts = payment_alerts(synced_subscriptions(session, today), today)
         report = alert_report(alerts, today)
     typer.echo(report or "Nothing needs attention.")

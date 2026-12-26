@@ -9,10 +9,12 @@ A simple tool to track subscriptions, budgets, savings and spending.
 - Flexible income tracker: keeps flexible income out of the plan and shows its total at month-end
 - Goal tracker: emergency fund target and other contributions
 - Month-end summary: compares planned with actual, updates envelope balances and locks the month
+- Device sync: shares your data between devices through a folder, without a central server
 - Email reports: sends payment alerts and monthly summaries, by hand or on a schedule
 
 ## Changelog
 
+- **2026-12-26:** Added sync between devices through a shared folder.
 - **2026-12-26:** Added `db export` and `db import` for backups that hold only your data.
 - **2026-12-26:** Added `income`, `envelope list` and `plan show`, and guides for backups, the monthly routine and fixing mistakes.
 - **2026-12-26:** Added `mail` to email alerts and summaries, with timers to send them.
@@ -93,6 +95,8 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
 | `pennywise db export` | Saves all data to a private file in your home folder |
 | `pennywise db import FILE` | Loads that file into an empty database |
+| `pennywise sync status` | The latest shared version, or what differs when two devices disagree |
+| `pennywise sync keep NAME` | Settles such a conflict by keeping one version |
 | `pennywise income list` | Each income source and whether it counts in monthly plans |
 | `pennywise income edit "Example salary" --amount 12000` | Changes the expected amount. `--inactive` leaves it out of plans |
 | `pennywise envelope list` | What each envelope holds, and what was spent since the last close |
@@ -116,9 +120,6 @@ In a close, subscriptions count at their monthly cost, not when the lump payment
 month cannot be changed or reopened.
 
 `goal add` only tracks the goal. If the money moves to another account, record that with `tx add --to`.
-
-`subs upcoming`, `pay`, `calendar`, `accrual` and `alerts` also plan payments 18 months ahead and save that plan.
-So do `mail alerts` and `mail summary`.
 
 ## Monthly routine
 
@@ -246,6 +247,55 @@ For the summary, keep the day of the month: `OnCalendar=*-*-01 07:30`.
 
 The emails contain your real figures, so send them only to people you trust.
 
+## Use it on several devices
+
+Each device has its own database. They share changes through a folder, so no central server is needed.
+Before each command Pennywise loads the latest data from the folder, and afterwards it saves your changes
+there.
+
+1. Keep one folder in sync between your devices with a tool you trust, such as
+   [Syncthing](https://syncthing.net), which sends files directly from device to device.
+2. On the device that has your data, set the folder in `.env`, then run `pennywise db init` and
+   `pennywise subs list`:
+
+   ```
+   SYNC_FOLDER=~/pennywise-sync
+   ```
+
+3. On each new device, install Pennywise with an empty database and set `SYNC_FOLDER`. Wait for the folder
+   to arrive, then run `pennywise db init`. It loads everything, so do not seed.
+
+### When two devices changed something
+
+- **Different things**, such as an expense on each: Pennywise combines them by itself.
+- **The same thing**, such as two different salaries, or one device closed a month: Pennywise stops and
+  keeps both versions, because it cannot know which is right.
+
+To settle the second case:
+
+1. `pennywise sync status` shows how the versions differ.
+2. `pennywise sync keep NAME` keeps one version on every device.
+3. Add what the other version had again.
+
+If you entered the same expense on both devices, it is there twice afterwards. Remove one with `tx delete`.
+
+### Check that the latest data has arrived
+
+Pennywise can only see what has reached the folder. With Syncthing, it can wait for files that are still
+arriving, and warn you when no other device is connected. Add the API key to `.env`. You find it in
+Syncthing under Actions, Settings, GUI:
+
+```
+SYNCTHING_API_KEY=your-api-key
+```
+
+Changes on a device that is switched off stay unknown until it connects again, and are combined then.
+
+- Emails are still sent during a conflict, using the data on that device.
+- Turn on the email timers on one device only, or you get every email twice.
+- Update Pennywise on all devices together, then run `pennywise db init` on each.
+- The files hold your real figures and are not encrypted. Do not use a folder that others can read.
+
 ## Docker
 
 You can run Pennywise without installing Python. Build the image, then define a shortcut (Linux):
@@ -261,6 +311,7 @@ pw subs list
 - `--network host` lets the container reach a database on `localhost`.
 - To pipe text into `mail send`, use `-i` instead of `-it`.
 - `db export` needs a folder it can write to: leave out `:ro` and use a path such as `/data/backup.json`.
+- To sync, mount the sync folder too, and set `SYNC_FOLDER` to its path inside the container.
 - The time zone is India. Add `-e TZ=Europe/London` for another one.
 - The database, backups and email timers stay outside the image. No private file is copied into it.
 

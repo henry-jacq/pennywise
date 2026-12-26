@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.models import Account, AccountType, Goal, Subscription
 from app.services.billing import next_open_cycle
@@ -16,7 +16,7 @@ from app.services.planning import build_plan, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscriptions
 from app.services.transactions import pay_cycle
-from app.services.transfer import TABLES, export_data, import_data, read_file, write_file
+from app.services.transfer import clear_data, export_data, import_data, read_file, write_file
 from tests.database import DatabaseTestCase
 
 ROOT = Path(__file__).parent.parent
@@ -42,8 +42,7 @@ class TransferTest(DatabaseTestCase):
 
     def clear(self) -> None:
         self.session.expunge_all()
-        for table in reversed(TABLES):
-            self.session.execute(delete(table))
+        clear_data(self.session)
 
     def test_everything_comes_back_the_same(self):
         self.fill()
