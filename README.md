@@ -13,6 +13,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-26:** Added `db export` and `db import` for backups that hold only your data.
 - **2026-12-26:** Added `income`, `envelope list` and `plan show`, and guides for backups, the monthly routine and fixing mistakes.
 - **2026-12-26:** Added `mail` to email alerts and summaries, with timers to send them.
 - **2026-12-26:** Added `subs price`, `subs pause`, `subs resume` and `subs cancel`.
@@ -90,6 +91,8 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise subs edit "Magazine" --use 2` | Sets details for review and alerts. Also `--lapse`, `--remind` and `--grace` |
 | `pennywise goal list` | Progress of each goal and when you reach it at your actual pace |
 | `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
+| `pennywise db export` | Saves all data to a private file in your home folder |
+| `pennywise db import FILE` | Loads that file into an empty database |
 | `pennywise income list` | Each income source and whether it counts in monthly plans |
 | `pennywise income edit "Example salary" --amount 12000` | Changes the expected amount. `--inactive` leaves it out of plans |
 | `pennywise envelope list` | What each envelope holds, and what was spent since the last close |
@@ -125,7 +128,7 @@ So do `mail alerts` and `mail summary`.
 | During the month | Record spending and income with `tx add`, savings with `goal add` and bills with `subs pay` |
 | Any time | See what is due with `subs alerts` or `subs upcoming` |
 | After the month ends | Check the entries with `tx list`, look at `mail summary`, then run `close` |
-| After closing | Make a backup |
+| After closing | Make a backup with `db export` |
 
 ## Fix a mistake
 
@@ -143,21 +146,38 @@ None of these can change a closed month. The only way back is a backup made befo
 
 ## Back up and restore
 
-Your records exist only in the database, so make a backup every month and copy it to another device.
-Use the names from your `DATABASE_URL`:
+Your records exist only in the database, so make a backup every month and copy it to another device:
+
+```bash
+pennywise db export
+```
+
+This saves all data to `pennywise-DATE.json` in your home folder. Add a path to save it elsewhere, such
+as `pennywise db export ~/backups/january.json`. It never replaces an existing file.
+
+The file holds only data. Pennywise creates the tables itself, so to restore, start with a new, empty
+database:
+
+1. Create it with `createdb -h localhost -U USER pennywise_restored`.
+2. Put its name in `DATABASE_URL` in `.env`.
+3. Create the tables and load the data:
+
+   ```bash
+   pennywise db init
+   pennywise db import ~/pennywise-2027-02-01.json
+   ```
+
+`db import` refuses a database that already has data, so it cannot overwrite your records.
+
+After an update that changes the tables, an older file may be refused. Make a new export after each
+update, or keep a full PostgreSQL backup, which also holds the tables:
 
 ```bash
 pg_dump -h localhost -U USER --format=custom --file="$HOME/pennywise-$(date +%F).dump" DATABASE
-```
-
-Restore into a new database, so the current one stays untouched:
-
-```bash
-createdb -h localhost -U USER pennywise_restored
 pg_restore -h localhost -U USER --no-owner --dbname=pennywise_restored ~/pennywise-2027-02-01.dump
 ```
 
-Then change the database name in `.env` and check the result with `pennywise subs list`.
+Load that kind into an empty database without running `db init` first.
 
 Also copy `.env` and your `*.local*` files. Backups hold your real figures, so keep them private.
 
@@ -240,6 +260,7 @@ pw subs list
 - Run it from the folder that holds `.env` and your seed and plan files. Values in `.env` must not have quotes.
 - `--network host` lets the container reach a database on `localhost`.
 - To pipe text into `mail send`, use `-i` instead of `-it`.
+- `db export` needs a folder it can write to: leave out `:ro` and use a path such as `/data/backup.json`.
 - The time zone is India. Add `-e TZ=Europe/London` for another one.
 - The database, backups and email timers stay outside the image. No private file is copied into it.
 
