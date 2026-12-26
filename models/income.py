@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -10,11 +12,9 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk
+from .base import Base, TimestampMixin, enum_col, fk
 
-from models.enums import AllocationPolicy, IncomeCadence, IncomeKind
-from models.account import Account
-from models.transaction import Transaction
+from .enums import AllocationPolicy, IncomeCadence, IncomeKind
 
 
 class IncomeSource(TimestampMixin, Base):

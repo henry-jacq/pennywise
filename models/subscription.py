@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import date
 from typing import List, Optional
 
@@ -18,16 +20,12 @@ from sqlalchemy import (
 from sqlalchemy.ext.hybrid import hybrid_property
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk
+from .base import Base, TimestampMixin, enum_col, fk
 
 from models.enums import (
     BillingIntervalUnit, CycleStatus, PriceChangeReason, 
     PaymentMode, LapseImpact, SubscriptionStatus
 )
-from models.category import ExpenseCategory
-from models.account import Account
-from models.transaction import Transaction
-from models.accrual import Accrual
 
 
 class Subscription(TimestampMixin, Base):

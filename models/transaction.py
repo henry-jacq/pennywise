@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import date
 from typing import Optional
 
@@ -12,14 +14,9 @@ from sqlalchemy import (
 
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk
+from .base import Base, TimestampMixin, enum_col, fk
 
-from models.enums import TxnDirection
-from models.account import Account
-from models.envelope import Envelope
-from models.income import IncomeSource
-from models.subscription import Subscription
-from models.subscription import BillingCycle
+from .enums import TxnDirection
 
 
 class Transaction(TimestampMixin, Base):

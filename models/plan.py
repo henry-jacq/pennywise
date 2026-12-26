@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -11,9 +13,9 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk, MONTH_REGEX
+from .base import Base, TimestampMixin, enum_col, fk, MONTH_REGEX
 
-from models.enums import PlanStatus, PlanTargetType
+from .enums import PlanStatus, PlanTargetType
 
 
 class AllocationPlan(TimestampMixin, Base):

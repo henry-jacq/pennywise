@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import date
 from typing import List, Optional
 
@@ -13,10 +15,9 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk, MONTH_REGEX
+from .base import Base, TimestampMixin, enum_col, fk, MONTH_REGEX
 
-from models.enums import GoalKind
-from models.transaction import Transaction
+from .enums import GoalKind
 
 class Goal(TimestampMixin, Base):
     __tablename__ = "goals"

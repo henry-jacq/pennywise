@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -10,10 +12,8 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, fk
+from .base import Base, TimestampMixin, fk
 
-from models.category import ExpenseCategory
-from models.transaction import Transaction
 
 class Envelope(TimestampMixin, Base):
     """A sinking fund: contribute monthly, draw down irregularly."""

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Optional
 
 from sqlalchemy import (
@@ -10,10 +12,9 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk, MONTH_REGEX
+from .base import Base, TimestampMixin, enum_col, fk, MONTH_REGEX
 
-from models.enums import AccrualSourceType
-from models.subscription import BillingCycle
+from .enums import AccrualSourceType
 
 
 class Accrual(TimestampMixin, Base):

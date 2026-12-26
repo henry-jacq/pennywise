@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -7,11 +9,9 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col, fk
+from .base import Base, TimestampMixin, enum_col, fk
 
-from models.enums import CategoryKind
-from models.envelope import Envelope
-from models.subscription import Subscription
+from .enums import CategoryKind
 
 
 class ExpenseCategory(TimestampMixin, Base):

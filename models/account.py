@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -7,12 +9,9 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from models.base import Base, TimestampMixin, enum_col
+from .base import Base, TimestampMixin, enum_col
 
-from models.enums import AccountType
-from models.transaction import Transaction
-from models.subscription import Subscription
-from models.income import IncomeSource
+from .enums import AccountType
 
 class Account(TimestampMixin, Base):
     __tablename__ = "accounts"
