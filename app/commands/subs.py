@@ -9,11 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.commands.problems import show_problems
+from app.commands.reports import alert_report
 from app.commands.subs_change import change_app
 from app.core.db import SessionLocal
 from app.core.money import format_inr
-from app.models import CycleStatus, LapseImpact, Subscription
-from app.services.alerts import Alert, payment_alerts
+from app.models import CycleStatus, Subscription
+from app.services.alerts import payment_alerts
 from app.services.billing import cash_by_month, cost_by_month, planned_until
 from app.services.subscriptions import RUNNING, synced_subscriptions
 
@@ -22,12 +23,6 @@ subs_app.add_typer(change_app)  # no name, so its commands appear directly under
 
 Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
 
-LAPSE_NOTES = {
-    LapseImpact.data_loss: "you lose data",
-    LapseImpact.penalty: "you pay a penalty",
-    LapseImpact.service_stops: "the service stops",
-    LapseImpact.none: "",
-}
 # On the 1 to 5 scale, a subscription used this little is worth questioning.
 LOW_USE = 2
 # A month is a cash spike when it takes at least this many times the average month.
@@ -114,11 +109,9 @@ def subs_alerts() -> None:
     """Show payments that need attention now, worst consequence first."""
     today = date.today()
     with SessionLocal.begin() as session:
-        lines = [
-            _describe_alert(alert, today)
-            for alert in payment_alerts(synced_subscriptions(session, today), today)
-        ]
-    typer.echo("\n".join(lines) or "Nothing needs attention.")
+        alerts = payment_alerts(synced_subscriptions(session, today), today)
+        report = alert_report(alerts, today)
+    typer.echo(report or "Nothing needs attention.")
 
 
 def _active_subscriptions(session: Session) -> list[Subscription]:
@@ -134,16 +127,6 @@ def _describe_use(use: int | None) -> str:
     if use is None:
         return "use not rated"
     return f"use {use}/5" + ("  worth keeping?" if use <= LOW_USE else "")
-
-
-def _describe_alert(alert: Alert, today: date) -> str:
-    due = alert.cycle.due_date
-    timing = f"overdue since {due}" if due < today else f"due {due}"
-    consequence = LAPSE_NOTES[alert.subscription.lapse_impact]
-    if consequence:
-        timing += f", {consequence} after {alert.last_safe_day}"
-    amount = format_inr(alert.cycle.expected_amount_paise)
-    return f"{alert.subscription.name:<30} {amount:>14}  {timing}"
 
 
 def _print_year(year: int, amounts: list[int], notes: list[str], today: date) -> None:
