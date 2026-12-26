@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added `subs pay` to mark payments as paid.
 - **2026-12-26:** Added the `subs upcoming`, `subs calendar` and `subs accrual` commands.
 - **2026-12-26:** Added setup steps and the `db init`, `db seed` and `subs list` commands.
 
@@ -42,14 +43,15 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 
 ## Commands
 
-| Command | Shows |
+| Command | What it does |
 |---|---|
 | `pennywise subs list` | The monthly cost of each active subscription |
 | `pennywise subs upcoming --days 60` | Payments due soon or overdue |
+| `pennywise subs pay "Magazine"` | Marks the oldest unpaid payment as paid. Options: `--amount 1300`, `--on 2027-01-05` |
 | `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
 
-The last three also plan payments 18 months ahead and save that plan.
+All except `subs list` also plan payments 18 months ahead and save that plan.
 
 ## Development
 

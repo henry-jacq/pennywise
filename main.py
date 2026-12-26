@@ -2,7 +2,7 @@
 
 import tomllib
 from calendar import month_abbr
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -11,10 +11,17 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from billing import cash_by_month, cost_by_month, planned_until, sync_cycles
+from billing import (
+    cash_by_month,
+    cost_by_month,
+    mark_paid,
+    next_open_cycle,
+    planned_until,
+    sync_cycles,
+)
 from db import SessionLocal, init_db
 from models import CycleStatus, Subscription, SubscriptionStatus
-from money import format_inr
+from money import format_inr, to_paise
 from seed import load_seed_file, seed
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -27,6 +34,34 @@ SeedFile = Annotated[
     Path, typer.Argument(exists=True, dir_okay=False, help="TOML file to load.")
 ]
 Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
+
+
+def parse_amount(text: str) -> int:
+    try:
+        paise = to_paise(text)
+    except ValueError as error:
+        raise typer.BadParameter(str(error))
+    if paise <= 0:
+        raise typer.BadParameter("amount must be more than zero")
+    return paise
+
+
+def reject_future(day: datetime | None) -> datetime | None:
+    if day and day.date() > date.today():
+        raise typer.BadParameter("payment date is in the future")
+    return day
+
+
+Amount = Annotated[
+    int | None,
+    typer.Option(parser=parse_amount, metavar="RUPEES", help="Default: the expected price."),
+]
+PaidOn = Annotated[
+    datetime | None,
+    typer.Option(
+        "--on", formats=["%Y-%m-%d"], callback=reject_future, help="Payment date. Default: today."
+    ),
+]
 
 # A month is a cash spike when it takes at least this many times the average month.
 SPIKE_FACTOR = 2
@@ -97,6 +132,33 @@ def subs_upcoming(
         typer.echo(f"{due_date}  {name:<30} {format_inr(paise):>14}{note}")
     total = sum(paise for _, _, paise in due)
     typer.echo(f"{'Total':<42} {format_inr(total):>14}")
+
+
+@subs_app.command("pay")
+def subs_pay(name: str, amount: Amount = None, on: PaidOn = None) -> None:
+    """Mark the oldest unpaid payment of a subscription as paid."""
+    today = date.today()
+    paid_on = on.date() if on else today
+    with SessionLocal.begin() as session:
+        subscriptions = {sub.name: sub for sub in _synced_subscriptions(session, today)}
+        if name not in subscriptions:
+            typer.echo(f"No subscription called {name!r}. Known: {', '.join(subscriptions)}", err=True)
+            raise typer.Exit(code=1)
+        cycle = next_open_cycle(subscriptions[name])
+        if cycle is None:
+            typer.echo(f"{name} has no unpaid payments.", err=True)
+            raise typer.Exit(code=1)
+
+        expected = cycle.expected_amount_paise
+        paid = expected if amount is None else amount
+        if paid != expected:
+            typer.echo(f"Note: the expected price is {format_inr(expected)}.")
+        typer.confirm(
+            f"Mark {name}, due {cycle.due_date}, as paid: {format_inr(paid)} on {paid_on}?",
+            abort=True,
+        )
+        mark_paid(cycle, paid, paid_on)
+    typer.echo("Saved.")
 
 
 @subs_app.command("calendar")

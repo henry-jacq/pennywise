@@ -2,7 +2,15 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from billing import add_months, cash_by_month, cost_by_month, spread_cost, sync_cycles
+from billing import (
+    add_months,
+    cash_by_month,
+    cost_by_month,
+    mark_paid,
+    next_open_cycle,
+    spread_cost,
+    sync_cycles,
+)
 from models import (
     BillingIntervalUnit,
     CycleStatus,
@@ -186,6 +194,32 @@ class SyncCyclesTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Magazine has no price for 2030-02-10"):
             sync_cycles(subscription, TODAY)
+
+
+class PaymentTest(unittest.TestCase):
+    def test_oldest_unpaid_cycle_comes_first(self):
+        subscription = make_subscription(anchor=date(2029, 11, 10))
+        sync_cycles(subscription, TODAY)
+
+        self.assertEqual(next_open_cycle(subscription).due_date, date(2029, 12, 10))
+
+    def test_nothing_open_after_cancelling(self):
+        subscription = make_subscription()
+        subscription.status = SubscriptionStatus.cancelled
+        sync_cycles(subscription, TODAY)
+
+        self.assertIsNone(next_open_cycle(subscription))
+
+    def test_paid_cycle_survives_replanning_and_counts_the_actual_amount(self):
+        subscription = make_subscription()
+        sync_cycles(subscription, TODAY)
+        mark_paid(next_open_cycle(subscription), 12_000, TODAY)
+        sync_cycles(subscription, TODAY)
+
+        self.assertEqual(subscription.cycles[1].status, CycleStatus.paid)
+        self.assertEqual(subscription.cycles[1].paid_on, TODAY)
+        self.assertEqual(cash_by_month([subscription], 2030)[1], 12_000)
+        self.assertEqual(next_open_cycle(subscription).due_date, date(2030, 3, 10))
 
 
 class SpreadCostTest(unittest.TestCase):

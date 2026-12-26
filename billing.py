@@ -63,6 +63,18 @@ def sync_cycles(subscription: Subscription, today: date) -> None:
         subscription.cycles.remove(cycle)
 
 
+def next_open_cycle(subscription: Subscription) -> BillingCycle | None:
+    """The oldest payment that has not been made yet."""
+    open_cycles = [c for c in subscription.cycles if c.status == CycleStatus.upcoming]
+    return min(open_cycles, key=lambda cycle: cycle.due_date, default=None)
+
+
+def mark_paid(cycle: BillingCycle, amount_paise: int, paid_on: date) -> None:
+    cycle.status = CycleStatus.paid
+    cycle.actual_amount_paise = amount_paise
+    cycle.paid_on = paid_on
+
+
 def spread_cost(amount_paise: int, coverage_months: Decimal) -> list[int]:
     """Split a payment over the months it covers. A part month comes last and costs less."""
     months = int(coverage_months.to_integral_value(rounding=ROUND_CEILING))

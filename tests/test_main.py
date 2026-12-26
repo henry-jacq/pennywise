@@ -45,5 +45,19 @@ class SeedCommandTest(unittest.TestCase):
         self.assertEqual(result.exit_code, 2)
 
 
+class PayCommandTest(unittest.TestCase):
+    def test_bad_input_is_rejected(self):
+        cases = [
+            (["--amount", "1.234"], "invalid amount"),
+            (["--amount", "0"], "more than zero"),
+            (["--on", "2999-01-01"], "in the future"),
+        ]
+        for options, message in cases:
+            with self.subTest(options=options):
+                result = CliRunner().invoke(app, ["subs", "pay", "Magazine", *options])
+                self.assertEqual(result.exit_code, 2)
+                self.assertIn(message, result.output)
+
+
 if __name__ == "__main__":
     unittest.main()
