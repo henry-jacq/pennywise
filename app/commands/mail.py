@@ -7,11 +7,12 @@ import typer
 
 from app.cli.options import check_month
 from app.cli.problems import show_problems
-from app.reports.text import alert_report, month_report
 from app.core.config import mail_settings
 from app.core.db import SessionLocal
 from app.core.mail import build_message, send_message
 from app.core.months import month_of
+from app.reports.email_html import alert_html, month_html, text_html
+from app.reports.text import alert_report, month_report
 from app.services.alerts import payment_alerts
 from app.services.closing import plan_to_close, summarise_month
 from app.services.subscriptions import synced_subscriptions
@@ -26,11 +27,11 @@ def mail_alerts() -> None:
     today = date.today()
     with SessionLocal.begin() as session:
         alerts = payment_alerts(synced_subscriptions(session, today), today)
-        report = alert_report(alerts, today)
+        text, html = alert_report(alerts, today), alert_html(alerts, today)
     if not alerts:
         typer.echo("Nothing needs attention, so no email was sent.")
         return
-    _send(f"payments that need attention: {len(alerts)}", report)
+    _send(f"payments that need attention: {len(alerts)}", text, html)
 
 
 @mail_app.command("summary")
@@ -46,8 +47,8 @@ def mail_summary(
     with SessionLocal.begin() as session:
         plan = plan_to_close(session, month, today)
         summary = summarise_month(session, plan, synced_subscriptions(session, today))
-        report = month_report(month, summary)
-    _send(f"summary of {month}", report)
+        text, html = month_report(summary), month_html(month, summary)
+    _send(f"summary of {month}", text, html)
 
 
 @mail_app.command("send")
@@ -57,10 +58,10 @@ def mail_send(subject: Annotated[str, typer.Argument(help="Subject of the email.
     text = typer.get_text_stream("stdin").read()
     if not text.strip():
         raise ValueError("there is no text to send")
-    _send(subject, text)
+    _send(subject, text, text_html(subject, text))
 
 
-def _send(subject: str, text: str) -> None:
+def _send(subject: str, text: str, html: str) -> None:
     settings = mail_settings()
-    send_message(settings, build_message(settings, f"Pennywise: {subject}", text))
+    send_message(settings, build_message(settings, f"Pennywise: {subject}", text, html))
     typer.echo(f"Sent to {settings.to}.")

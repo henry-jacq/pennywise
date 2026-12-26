@@ -30,7 +30,7 @@ class MailSettingsTest(unittest.TestCase):
     def test_can_go_to_other_people(self):
         others = "you@example.com, partner@example.org"
         with patch.dict(os.environ, {**ENVIRONMENT, "MAIL_TO": others}, clear=True):
-            message = build_message(mail_settings(), "Hello", "text")
+            message = build_message(mail_settings(), "Hello", "text", "html")
 
         self.assertEqual(message["From"], "me@example.com")
         self.assertEqual(
@@ -48,24 +48,24 @@ class MailSettingsTest(unittest.TestCase):
 
 
 class BuildMessageTest(unittest.TestCase):
-    def test_has_a_plain_and_an_aligned_version(self):
-        message = build_message(SETTINGS, "Hello", "Food & <drink>  ₹10.00")
+    def test_has_a_plain_and_an_html_version(self):
+        message = build_message(SETTINGS, "Hello", "Food ₹10.00", "<b>Food</b> ₹10.00")
 
         plain = message.get_body(("plain",)).get_content()
         html = message.get_body(("html",)).get_content()
         self.assertEqual(message["To"], "you@example.com")
-        self.assertEqual(plain, "Food & <drink>  ₹10.00\n")
-        self.assertEqual(html, "<pre>Food &amp; &lt;drink&gt;  ₹10.00</pre>\n")
+        self.assertEqual(plain, "Food ₹10.00\n")
+        self.assertEqual(html, "<b>Food</b> ₹10.00\n")
 
     def test_subject_cannot_add_headers(self):
         with self.assertRaises(ValueError):
-            build_message(SETTINGS, "Hello\nBcc: other@example.com", "text")
+            build_message(SETTINGS, "Hello\nBcc: other@example.com", "text", "html")
 
 
 @patch("app.core.mail.smtplib.SMTP_SSL")
 class SendMessageTest(unittest.TestCase):
     def setUp(self):
-        self.message = build_message(SETTINGS, "Hello", "text")
+        self.message = build_message(SETTINGS, "Hello", "text", "html")
 
     def test_logs_in_and_sends_over_a_checked_connection(self, smtp):
         send_message(SETTINGS, self.message)

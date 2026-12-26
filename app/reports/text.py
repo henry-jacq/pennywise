@@ -1,5 +1,7 @@
-"""Reports as text, shared by the commands that print them and the ones that email them."""
+"""What each report contains, and how it looks as text. email_html.py has the email version."""
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 
 from app.core.money import format_inr
@@ -15,31 +17,68 @@ LAPSE_NOTES = {
 }
 
 
+@dataclass
+class Row:
+    name: str
+    amounts: list[int]
+    is_overspent: bool = False
+
+
+@dataclass
+class Section:
+    title: str
+    columns: list[str]
+    rows: list[Row]
+
+
+def month_sections(summary: MonthSummary) -> list[Section]:
+    """Sections without rows are left out."""
+    income = _planned_row("Income", summary.income_planned, summary.income_received)
+    spending = [
+        _planned_row(c.name, c.planned, c.actual, is_overspent=c.actual > c.planned)
+        for c in summary.categories
+    ]
+    goals = [_planned_row(goal.name, goal.planned, goal.added) for goal in summary.goals]
+    envelopes = [
+        Row(e.envelope.name, [e.added, e.spent, e.balance], is_overspent=e.balance < 0)
+        for e in summary.envelopes
+    ]
+    sections = [
+        Section("Budget", ["Planned", "Actual", "Left"], [income, *spending]),
+        Section("Goals", ["Planned", "Added", "Left"], goals),
+        Section("Envelopes", ["Added", "Spent", "Balance"], envelopes),
+    ]
+    return [section for section in sections if section.rows]
+
+
+def month_notes(summary: MonthSummary) -> list[str]:
+    notes = [f"Unpaid: {c.subscription.name}, due {long_date(c.due_date)}" for c in summary.unpaid]
+    if summary.flexible_received:
+        notes.insert(0, f"Flexible income to assign: {format_inr(summary.flexible_received)}")
+    return notes
+
+
+def month_report(summary: MonthSummary) -> str:
+    blocks = [_section_text(section) for section in month_sections(summary)]
+    blocks.append("\n".join(month_notes(summary)))
+    return "\n\n".join(blocks).rstrip()
+
+
 def alert_report(alerts: list[Alert], today: date) -> str:
     return "\n".join(_describe_alert(alert, today) for alert in alerts)
 
 
-def month_report(month: str, summary: MonthSummary) -> str:
-    lines = [
-        _row(month, "Planned", "Actual", "Left"),
-        _amounts("Income", summary.income_planned, summary.income_received),
-    ]
-    lines += [_amounts(c.name, c.planned, c.actual) for c in summary.categories]
-    lines.append("")
+def long_date(day: date) -> str:
+    return f"{day.day} {day:%B %Y}"
 
-    if summary.goals:
-        lines.append(_row("Goals", "Planned", "Added", "Left"))
-        lines += [_amounts(goal.name, goal.planned, goal.added) for goal in summary.goals]
-        lines.append("")
 
-    if summary.envelopes:
-        lines.append(_row("Envelopes", "Added", "Spent", "Balance"))
-    for result in summary.envelopes:
-        amounts = [format_inr(paise) for paise in (result.added, result.spent, result.balance)]
-        lines.append(_row(result.envelope.name, *amounts))
-    if summary.flexible_received:
-        lines.append(f"Flexible income to assign: {format_inr(summary.flexible_received)}")
-    lines += [f"Unpaid: {c.subscription.name}, due {c.due_date}" for c in summary.unpaid]
+def _planned_row(name: str, planned: int, actual: int, is_overspent: bool = False) -> Row:
+    return Row(name, [planned, actual, planned - actual], is_overspent)
+
+
+def _section_text(section: Section) -> str:
+    lines = [_columns(section.title, section.columns)]
+    lines += [_columns(row.name, map(format_inr, row.amounts)) for row in section.rows]
     return "\n".join(lines)
 
 
@@ -53,9 +92,5 @@ def _describe_alert(alert: Alert, today: date) -> str:
     return f"{alert.subscription.name:<30} {amount:>14}  {timing}"
 
 
-def _amounts(name: str, planned: int, actual: int) -> str:
-    return _row(name, format_inr(planned), format_inr(actual), format_inr(planned - actual))
-
-
-def _row(name: str, *values: str) -> str:
+def _columns(name: str, values: Iterable[str]) -> str:
     return f"{name:<30}" + "".join(f"{value:>15}" for value in values)

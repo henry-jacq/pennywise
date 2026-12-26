@@ -1,23 +1,21 @@
-"""Send plain reports by email."""
+"""Send email with a plain text and an HTML version."""
 
 import smtplib
 import ssl
 from email.message import EmailMessage
-from html import escape
 
 from app.core.config import MailSettings
 
 TIMEOUT_SECONDS = 30
 
 
-def build_message(settings: MailSettings, subject: str, text: str) -> EmailMessage:
+def build_message(settings: MailSettings, subject: str, text: str, html: str) -> EmailMessage:
     message = EmailMessage()
     message["From"] = settings.user
     message["To"] = settings.to
     message["Subject"] = subject
     message.set_content(text)
-    # Reports are lined up in columns, which only a fixed-width font keeps straight.
-    message.add_alternative(f"<pre>{escape(text)}</pre>", subtype="html")
+    message.add_alternative(html, subtype="html")
     return message
 
 

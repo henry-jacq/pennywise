@@ -6,8 +6,8 @@ import typer
 
 from app.cli.options import Month
 from app.cli.problems import show_problems
-from app.reports.text import month_report
 from app.core.db import SessionLocal
+from app.reports.text import month_report
 from app.services.closing import close_month, plan_to_close, summarise_month
 from app.services.subscriptions import synced_subscriptions
 
@@ -19,7 +19,7 @@ def close(month: Month) -> None:
     with SessionLocal.begin() as session:
         plan = plan_to_close(session, month, today)
         summary = summarise_month(session, plan, synced_subscriptions(session, today))
-        typer.echo(month_report(month, summary))
+        typer.echo(month_report(summary))
         close_month(session, plan, summary)
         # Nothing is saved until the session ends, so answering no undoes it all.
         typer.confirm(f"Close {month}? This cannot be undone", abort=True)

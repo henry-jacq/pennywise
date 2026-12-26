@@ -9,11 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.cli.problems import show_problems
-from app.reports.text import alert_report
 from app.commands.subs_change import change_app
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import CycleStatus, Subscription
+from app.reports.text import alert_report
 from app.services.alerts import payment_alerts
 from app.services.billing import cash_by_month, cost_by_month, planned_until
 from app.services.subscriptions import RUNNING, synced_subscriptions
