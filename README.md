@@ -13,6 +13,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-26:** Added `income`, `envelope list` and `plan show`, and guides for backups, the monthly routine and fixing mistakes.
 - **2026-12-26:** Added `mail` to email alerts and summaries, with timers to send them.
 - **2026-12-26:** Added `subs price`, `subs pause`, `subs resume` and `subs cancel`.
 - **2026-12-26:** Added savings goals, `subs review`, `subs alerts` and `subs edit`.
@@ -35,10 +36,11 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 Needs Python 3.14 and an existing, empty PostgreSQL database.
 
-1. Create a `.env` file with your own values:
+1. Copy the example settings, then replace the made-up values in `.env`. Only `DATABASE_URL` is
+   required:
 
-   ```
-   DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/DATABASE
+   ```bash
+   cp .env.example .env
    ```
 
 2. Install, create the tables and load the example data:
@@ -53,6 +55,22 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
    ```
 
 `db seed` can be run again safely: it adds new rows and leaves existing ones alone.
+
+### Use your own data
+
+Start with an empty database, so the example rows do not mix with yours.
+
+```bash
+echo "*.local*" >> .git/info/exclude
+cp seed.example.toml seed.local.toml
+cp plan.example.yaml plan.local.yaml
+```
+
+1. Replace the made-up values in both copies. The first line keeps them out of git.
+2. Load your data with `pennywise db seed seed.local.toml`.
+3. Check your plan with `pennywise plan validate plan.local.yaml`.
+
+To add an account, category or subscription later, add it to `seed.local.toml` and seed again.
 
 ## Commands
 
@@ -72,6 +90,9 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise subs edit "Magazine" --use 2` | Sets details for review and alerts. Also `--lapse`, `--remind` and `--grace` |
 | `pennywise goal list` | Progress of each goal and when you reach it at your actual pace |
 | `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
+| `pennywise income list` | Each income source and whether it counts in monthly plans |
+| `pennywise income edit "Example salary" --amount 12000` | Changes the expected amount. `--inactive` leaves it out of plans |
+| `pennywise envelope list` | What each envelope holds, and what was spent since the last close |
 | `pennywise tx add 250 --category Household` | Records spending. Use `--envelope`, `--income` or `--to` instead for other movements |
 | `pennywise tx list 2027-01` | Transactions of a month, with their numbers |
 | `pennywise tx delete 12` | Deletes a transaction. A subscription payment it settled becomes unpaid again |
@@ -80,6 +101,7 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise mail alerts` | Emails what `subs alerts` shows. Sends nothing when nothing is due |
 | `pennywise mail summary` | Emails last month next to its saved plan. Works until you close that month |
 | `pennywise mail send "Goals"` | Emails any text piped in, such as `pennywise goal list \| pennywise mail send "Goals"` |
+| `pennywise plan show 2027-01` | The plan saved for a month |
 | `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
 
 A late payment starts a new period on the day you paid, so later due dates move with it. An early
@@ -95,9 +117,53 @@ month cannot be changed or reopened.
 `subs upcoming`, `pay`, `calendar`, `accrual` and `alerts` also plan payments 18 months ahead and save that plan.
 So do `mail alerts` and `mail summary`.
 
+## Monthly routine
+
+| When | What to do |
+|---|---|
+| Start of the month | Set `month` in your plan file, then run `plan validate` and `plan save` |
+| During the month | Record spending and income with `tx add`, savings with `goal add` and bills with `subs pay` |
+| Any time | See what is due with `subs alerts` or `subs upcoming` |
+| After the month ends | Check the entries with `tx list`, look at `mail summary`, then run `close` |
+| After closing | Make a backup |
+
+## Fix a mistake
+
+| Mistake | Fix |
+|---|---|
+| Wrong transaction | `tx list` to find its number, `tx delete NUMBER`, then add it again |
+| Wrong subscription payment | Delete its transaction. The payment becomes unpaid again and its dates go back |
+| Wrong plan | Correct the file and run `plan save` again |
+| Wrong goal amount | `goal withdraw` the same amount |
+| Wrong price | `subs price` again with the same `--from` date |
+| Paused or cancelled by accident | `subs resume` |
+| New salary | `income edit`, then update your plan file |
+
+None of these can change a closed month. The only way back is a backup made before closing.
+
+## Back up and restore
+
+Your records exist only in the database, so make a backup every month and copy it to another device.
+Use the names from your `DATABASE_URL`:
+
+```bash
+pg_dump -h localhost -U USER --format=custom --file="$HOME/pennywise-$(date +%F).dump" DATABASE
+```
+
+Restore into a new database, so the current one stays untouched:
+
+```bash
+createdb -h localhost -U USER pennywise_restored
+pg_restore -h localhost -U USER --no-owner --dbname=pennywise_restored ~/pennywise-2027-02-01.dump
+```
+
+Then change the database name in `.env` and check the result with `pennywise subs list`.
+
+Also copy `.env` and your `*.local*` files. Backups hold your real figures, so keep them private.
+
 ## Email
 
-1. Add your mail account to `.env`:
+1. Add your mail account to `.env`, as shown in `.env.example`:
 
    ```
    MAIL_USER=you@example.com
@@ -130,10 +196,64 @@ So do `mail alerts` and `mail summary`.
    systemctl --user enable --now pennywise-alerts.timer pennywise-summary.timer
    ```
 
-An unpaid payment is emailed every day until you pay it. If the computer was off, the email is sent
-the next time you log in. To see why one was not sent, run `journalctl --user -u "pennywise-mail@*"`.
+An unpaid payment is emailed every day until you pay it. The timers run only while you are logged in.
+If one was missed, its email is sent the next time you log in.
+
+### Manage the timers
+
+The timers are `pennywise-alerts.timer` (daily) and `pennywise-summary.timer` (monthly).
+
+| Command | What it does |
+|---|---|
+| `systemctl --user list-timers 'pennywise*'` | Shows when each one runs next |
+| `systemctl --user disable --now pennywise-summary.timer` | Turns one off. Use `enable --now` to turn it on again |
+| `systemctl --user start pennywise-mail@alerts.service` | Runs the alerts now, and sends an email if a payment is due |
+| `journalctl --user -u "pennywise-mail@*" -n 20` | Shows what was sent, or why it failed |
+| `systemctl --user edit pennywise-alerts.timer` | Changes the time |
+| `systemctl --user revert pennywise-alerts.timer` | Goes back to the original time |
+
+To send the alerts at 7:30 instead, add this in the editor. The empty line clears the old time:
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 07:30
+```
+
+For the summary, keep the day of the month: `OnCalendar=*-*-01 07:30`.
+
+### Privacy
 
 The emails contain your real figures, so send them only to people you trust.
+
+## Update, move or remove
+
+**Update** after pulling new code. Make a backup first:
+
+```bash
+pip install -e .
+pennywise db init
+```
+
+If files in `systemd/` changed, copy them again and run `systemctl --user daemon-reload`.
+
+**Move** the project folder, then rebuild the environment, because it remembers the old path:
+
+```bash
+rm -r .venv
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .
+ln -sfn "$PWD/.venv/bin/pennywise" ~/.local/bin/pennywise
+```
+
+**Remove** the timers and the command. Your database stays until you drop it yourself:
+
+```bash
+systemctl --user disable --now pennywise-alerts.timer pennywise-summary.timer
+rm ~/.config/systemd/user/pennywise-* ~/.local/bin/pennywise
+systemctl --user daemon-reload
+```
 
 ## Development
 
