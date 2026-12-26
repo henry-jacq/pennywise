@@ -12,6 +12,7 @@ from app.services.billing import next_open_cycle, sync_cycles
 from app.services.closing import (
     MonthSummary,
     close_month,
+    finished_plan,
     plan_to_close,
     require_open_month,
     summarise_month,
@@ -141,6 +142,32 @@ class CloseMonthTest(DatabaseTestCase):
 
         close_month(self.session, *self.summarise())
         self.assertEqual(spent_since_close(self.session)[envelope.id], 2_000)
+
+    def test_closed_month_keeps_its_final_numbers(self):
+        self.spend("150", envelope="Repairs")
+        plan, before = self.summarise()
+        close_month(self.session, plan, before)
+        self.session.flush()
+
+        # February is closed too, and an old payment is recorded, after January was finished.
+        self.plan_file.month = "2030-02"
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+        self.spend("30", day=date(2030, 2, 10), envelope="Repairs")
+        february = plan_to_close(self.session, "2030-02", date(2030, 3, 1))
+        close_month(
+            self.session, february, summarise_month(self.session, february, self.subscriptions)
+        )
+        for subscription in self.subscriptions:
+            pay_cycle(next_open_cycle(subscription), 5_000, date(2030, 1, 31))
+        self.session.flush()
+
+        plan = finished_plan(self.session, MONTH, date(2030, 3, 1))
+        after = summarise_month(self.session, plan, self.subscriptions)
+        self.assertEqual(after.categories, before.categories)
+        self.assertEqual([e.balance for e in after.envelopes], [20_000 - 15_000])
+        self.assertEqual([e.balance for e in before.envelopes], [20_000 - 15_000])
+        february_now = summarise_month(self.session, february, self.subscriptions)
+        self.assertEqual([e.balance for e in february_now.envelopes], [5_000 + 20_000 - 3_000])
 
     def test_overspent_envelope_stops_the_close(self):
         self.spend("250", envelope="Repairs")

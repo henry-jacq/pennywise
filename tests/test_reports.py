@@ -73,7 +73,7 @@ class MonthReportTest(unittest.TestCase):
 
     def test_only_overspending_is_red(self):
         overspent = [CategoryResult("Food", 50_000, 60_000)]
-        short = [EnvelopeResult(Envelope(name="Repairs", current_balance_paise=0), 100, 200)]
+        short = [EnvelopeResult(Envelope(name="Repairs"), opening=0, added=100, spent=200)]
 
         # The example received more income than planned, which is not a problem.
         self.assertNotIn(RED, month_html("2030-01", make_summary()))

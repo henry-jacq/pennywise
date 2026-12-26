@@ -42,12 +42,13 @@ class CategoryResult:
 @dataclass
 class EnvelopeResult:
     envelope: Envelope
+    opening: int
     added: int
     spent: int
 
     @property
     def balance(self) -> int:
-        return self.envelope.current_balance_paise + self.added - self.spent
+        return self.opening + self.added - self.spent
 
 
 @dataclass
@@ -80,12 +81,18 @@ def require_open_month(session: Session, day: date) -> None:
         raise ValueError(f"{month_of(day)} is closed")
 
 
-def plan_to_close(session: Session, month: str, today: date) -> AllocationPlan:
+def finished_plan(session: Session, month: str, today: date) -> AllocationPlan:
+    """The plan of a month that is over, whether it is closed or not."""
     if today < month_bounds(month)[1]:
         raise ValueError(f"{month} is not over yet")
     plan = find_plan(session, month)
     if plan is None:
         raise ValueError(f"{month} has no saved plan. Add one with: pennywise plan save FILE")
+    return plan
+
+
+def plan_to_close(session: Session, month: str, today: date) -> AllocationPlan:
+    plan = finished_plan(session, month, today)
     if plan.status == PlanStatus.closed:
         raise ValueError(f"{month} is closed")
     return plan
@@ -94,8 +101,12 @@ def plan_to_close(session: Session, month: str, today: date) -> AllocationPlan:
 def summarise_month(
     session: Session, plan: AllocationPlan, subscriptions: list[Subscription]
 ) -> MonthSummary:
+    """A closed month keeps its final numbers, whatever happened since."""
     transactions = transactions_in(session, plan.month)
-    accruals = _accruals(subscriptions, plan.month)
+    if plan.status == PlanStatus.closed:
+        accruals = list(session.scalars(select(Accrual).where(Accrual.month == plan.month)))
+    else:
+        accruals = _accruals(subscriptions, plan.month)
     received = _income_received(transactions)
     return MonthSummary(
         income_planned=plan.allocatable_income_paise,
@@ -182,15 +193,40 @@ def _envelope_results(
     session: Session, plan: AllocationPlan, transactions: list[Transaction]
 ) -> list[EnvelopeResult]:
     planned = _planned(plan, PlanTargetType.envelope)
+    spent = _envelope_spending(transactions)
+    closed_since = _envelope_changes_since(session, plan)
+    return [
+        EnvelopeResult(
+            envelope,
+            opening=envelope.current_balance_paise - closed_since[envelope.id],
+            added=planned.get(envelope.id, 0),
+            spent=spent[envelope.id],
+        )
+        for envelope in session.scalars(select(Envelope).order_by(Envelope.name))
+        if envelope.id in planned or spent[envelope.id]
+    ]
+
+
+def _envelope_spending(transactions: Iterable[Transaction]) -> Counter[int]:
     spent: Counter[int] = Counter()
     for transaction in transactions:
         if transaction.envelope_id:
             spent[transaction.envelope_id] += transaction.amount_paise
-    return [
-        EnvelopeResult(envelope, planned.get(envelope.id, 0), spent[envelope.id])
-        for envelope in session.scalars(select(Envelope).order_by(Envelope.name))
-        if envelope.id in planned or spent[envelope.id]
-    ]
+    return spent
+
+
+def _envelope_changes_since(session: Session, plan: AllocationPlan) -> Counter[int]:
+    """What closing this month and later ones did to each balance. Nothing for an open month."""
+    changes: Counter[int] = Counter()
+    if plan.status != PlanStatus.closed:
+        return changes
+    closed = select(AllocationPlan).where(
+        AllocationPlan.month >= plan.month, AllocationPlan.status == PlanStatus.closed
+    )
+    for closed_plan in session.scalars(closed):
+        changes.update(_planned(closed_plan, PlanTargetType.envelope))
+        changes.subtract(_envelope_spending(transactions_in(session, closed_plan.month)))
+    return changes
 
 
 def _goal_results(session: Session, plan: AllocationPlan) -> list[GoalResult]:

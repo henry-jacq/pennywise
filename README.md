@@ -14,6 +14,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-27:** `mail summary` also works for a closed month.
 - **2026-12-26:** Added sync between devices through a shared folder.
 - **2026-12-26:** Added `db export` and `db import` for backups that hold only your data.
 - **2026-12-26:** Added `income`, `envelope list` and `plan show`, and guides for backups, the monthly routine and fixing mistakes.
@@ -109,7 +110,7 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise plan validate plan.example.yaml` | Checks that a plan uses exactly the month's income, or shows the gap |
 | `pennywise plan save plan.example.yaml` | Checks a plan and stores it for its month |
 | `pennywise mail alerts` | Emails what `subs alerts` shows. Sends nothing when nothing is due |
-| `pennywise mail summary` | Emails last month next to its saved plan. Works until you close that month |
+| `pennywise mail summary` | Emails last month next to its saved plan. A closed month shows its final numbers |
 | `pennywise mail send "Goals"` | Emails any text piped in, such as `pennywise goal list \| pennywise mail send "Goals"` |
 | `pennywise plan show 2027-01` | The plan saved for a month |
 | `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
