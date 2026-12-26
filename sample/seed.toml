@@ -462,6 +462,19 @@ lapse_impact = "none"
 utilization = 1
 status = "paused"
 
+[[subscriptions]]
+name = "Antivirus"
+category = "Utilities"
+account = "Credit Card"
+amount = 1200
+billing_interval_count = 1
+billing_interval_unit = "year"
+coverage_months = 12
+anchor_date = 2026-01-18
+payment_mode = "card"
+lapse_impact = "service_stops"
+utilization = 3
+
 [[goals]]
 name = "Rainy day fund"
 kind = "emergency_fund"

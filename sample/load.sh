@@ -16,6 +16,15 @@ for month in 2026-{02..12} 2027-01; do
     "$pennywise" plan save "$plan"
 done
 
+# October differs from November, so the summary email has something to compare.
+add 60000 --income "Main job" --account "Sample Bank" --on 2026-10-01 --note "Salary"
+add 8000 --income "Evening job" --account "Sample Bank" --on 2026-10-02
+add 7000 --income "Tuition" --account "Sample Bank" --on 2026-10-03
+add 18000 --category "House rent" --account "Sample Bank" --on 2026-10-05
+add 7200 --category "Groceries" --account "Food Card" --on 2026-10-12
+add 2300 --category "Dining out" --account "Credit Card" --on 2026-10-17
+add 850 --category "Transport" --account "Metro Card" --on 2026-10-10
+
 for month in 11 12; do
     add 60000 --income "Main job" --account "Sample Bank" --on 2026-$month-01 --note "Salary"
     add 8000 --income "Evening job" --account "Sample Bank" --on 2026-$month-02
