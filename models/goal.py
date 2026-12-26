@@ -45,13 +45,19 @@ class Goal(TimestampMixin, Base):
     def remaining_paise(self) -> int:
         return max(self.target_amount_paise - self.current_amount_paise, 0)
 
-    def months_to_target(self, observed_monthly_paise: Optional[int] = None):
+    def months_to_target(
+        self, observed_monthly_paise: Optional[int] = None
+    ) -> Optional[int]:
         """ETA from the *observed* pace, falling back to the planned one."""
-        pace = observed_monthly_paise or self.monthly_contribution_paise
+        remaining = self.remaining_paise
+        if remaining == 0:
+            return 0
+        pace = observed_monthly_paise
+        if pace is None:
+            pace = self.monthly_contribution_paise
         if pace <= 0:
             return None
-        remaining = self.remaining_paise
-        return 0 if remaining == 0 else -(-remaining // pace)
+        return -(-remaining // pace)
 
     def __repr__(self) -> str:
         return f"<Goal {self.name}>"

@@ -26,7 +26,7 @@ class IncomeCadence(str, enum.Enum):
 class AllocationPolicy(str, enum.Enum):
     """`allocated` income must be planned to the rupee.
 
-    `flexible` income (rental) is deliberately excluded from the
+    `flexible` income is deliberately excluded from the
     zero-based constraint and assigned after the fact.
     """
 

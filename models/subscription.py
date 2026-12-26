@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -52,7 +53,7 @@ class Subscription(TimestampMixin, Base):
     )
     # Coverage: how many months one payment actually buys. Usually equal to
     # the billing interval, but diverges for bonus months and annual plans.
-    coverage_months: Mapped[float] = mapped_column(Numeric(5, 2), default=1)
+    coverage_months: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=1)
 
     anchor_date: Mapped[date] = mapped_column(Date)
     payment_mode: Mapped[PaymentMode] = enum_col(
@@ -118,7 +119,8 @@ class Subscription(TimestampMixin, Base):
         price = self.current_price_paise(as_of)
         if price is None:
             return 0
-        return round(price / float(self.coverage_months))
+        monthly = Decimal(price) / self.coverage_months
+        return int(monthly.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
     def __repr__(self) -> str:
         return f"<Subscription {self.name} {self.status}>"
