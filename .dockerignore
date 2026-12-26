@@ -1,0 +1,9 @@
+# Ignore everything, then allow only what the image needs.
+# New private files therefore stay out of it by default.
+*
+!requirements.txt
+!alembic.ini
+!main.py
+!migrations
+!app
+**/__pycache__

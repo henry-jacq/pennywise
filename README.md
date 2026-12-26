@@ -226,6 +226,23 @@ For the summary, keep the day of the month: `OnCalendar=*-*-01 07:30`.
 
 The emails contain your real figures, so send them only to people you trust.
 
+## Docker
+
+You can run Pennywise without installing Python. Build the image, then define a shortcut (Linux):
+
+```bash
+docker build -t pennywise .
+alias pw='docker run --rm -it --network host --env-file .env -v "$PWD:/data:ro" pennywise'
+pw db init
+pw subs list
+```
+
+- Run it from the folder that holds `.env` and your seed and plan files. Values in `.env` must not have quotes.
+- `--network host` lets the container reach a database on `localhost`.
+- To pipe text into `mail send`, use `-i` instead of `-it`.
+- The time zone is India. Add `-e TZ=Europe/London` for another one.
+- The database, backups and email timers stay outside the image. No private file is copied into it.
+
 ## Update, move or remove
 
 **Update** after pulling new code. Make a backup first:
