@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added the `subs upcoming`, `subs calendar` and `subs accrual` commands.
 - **2026-12-26:** Added setup steps and the `db init`, `db seed` and `subs list` commands.
 
 ## Notes
@@ -38,6 +39,19 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
    ```
 
 `db seed` can be run again safely: it adds new rows and leaves existing ones alone.
+
+## Commands
+
+| Command | Shows |
+|---|---|
+| `pennywise subs list` | The monthly cost of each active subscription |
+| `pennywise subs upcoming --days 60` | Payments due soon or overdue |
+| `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
+| `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
+
+The last three also plan payments 18 months ahead and save that plan.
+
+## Development
 
 Run the tests with `python -m unittest`. The database tests are skipped unless `TEST_DATABASE_URL`
 points to an empty, disposable database.
