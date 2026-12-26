@@ -1,6 +1,15 @@
-# Pennywise - Finance Tracker
+# Pennywise - Personal Finance Tracker
 
-A Personal Finance Knowledge Base
+A simple tool to track subscriptions, budgets, savings and spending.
+
+## Features
+
+- Subscription cost spreader: spreads each subscription payment over the months it covers
+- Allocation validator: checks that allocations add up to the total income
+- Flexible income tracker: keeps flexible income out of the plan and shows its total at month-end
+- Goal tracker: emergency fund target and other contributions
+- Month-end summary: compares planned with actual, updates envelope balances and locks the month
+- Email reports: sends payment alerts and monthly summaries, by hand or on a schedule
 
 ## Changelog
 
@@ -17,13 +26,10 @@ A Personal Finance Knowledge Base
 
 ## Notes
 
-amortize_over_months - not fitted into single month expense
-
-Need graph visualizer
-
-need tags 
-
-sinking funds
+- `amortize_over_months`: for expenses that do not fit into a single month
+- Needs a graph visualizer
+- Needs tags
+- Sinking funds
 
 ## Setup
 
@@ -150,11 +156,3 @@ After changing a model, create a migration with
 `alembic revision --autogenerate -m "what changed"`, then run `pennywise db init`.
 
 Keep real figures in a separate file that is never committed.
-
-## Features:
-
-- Prepaid expense amortizer: Requires amount, months to amortize
-- Allocation validator: validate the allocations sum to total income
-- Flexible pool: untagged incomes lands here, not precommited assigned at month-end
-- Goal Tracker: Emergency Fund Target, other contributions
-- Monthly close: reconciles the planned vs actual, rolls over leftover and print one screen summary
