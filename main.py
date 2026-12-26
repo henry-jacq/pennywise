@@ -158,7 +158,9 @@ def subs_pay(name: str, amount: Amount = None, on: PaidOn = None) -> None:
             abort=True,
         )
         mark_paid(cycle, paid, paid_on)
-    typer.echo("Saved.")
+        following = next_open_cycle(subscriptions[name])
+        next_due = following.due_date if following else "none planned"
+    typer.echo(f"Saved. Next payment: {next_due}.")
 
 
 @subs_app.command("calendar")

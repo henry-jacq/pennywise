@@ -73,6 +73,8 @@ def mark_paid(cycle: BillingCycle, amount_paise: int, paid_on: date) -> None:
     cycle.status = CycleStatus.paid
     cycle.actual_amount_paise = amount_paise
     cycle.paid_on = paid_on
+    if paid_on > cycle.due_date:
+        _restart_schedule(cycle, paid_on)
 
 
 def spread_cost(amount_paise: int, coverage_months: Decimal) -> list[int]:
@@ -89,8 +91,9 @@ def cash_by_month(subscriptions: Iterable[Subscription], year: int) -> list[int]
     totals = [0] * 12
     for subscription in subscriptions:
         for cycle in _charged_cycles(subscription):
-            if cycle.due_date.year == year:
-                totals[cycle.due_date.month - 1] += _amount(cycle)
+            day = cycle.paid_on or cycle.due_date
+            if day.year == year:
+                totals[day.month - 1] += _amount(cycle)
     return totals
 
 
@@ -118,6 +121,22 @@ def _billing_end(subscription: Subscription, today: date) -> date:
     return horizon
 
 
+def _restart_schedule(paid_cycle: BillingCycle, paid_on: date) -> None:
+    """Start the paid period on the payment date and move the unpaid cycles after it."""
+    subscription = paid_cycle.subscription
+    later = [c for c in subscription.cycles if c.cycle_index > paid_cycle.cycle_index]
+    if any(cycle.status != CycleStatus.upcoming for cycle in later):
+        return  # a newer cycle is already settled, so the schedule has moved on
+
+    subscription.anchor_date = paid_on
+    paid_cycle.period_start = paid_on
+    paid_cycle.period_end = _add_intervals(subscription, 1) - timedelta(days=1)
+    for step, cycle in enumerate(later, start=1):
+        cycle.due_date = _add_intervals(subscription, step)
+        cycle.period_start = cycle.due_date
+        cycle.period_end = _add_intervals(subscription, step + 1) - timedelta(days=1)
+
+
 def _split_cycles(
     cycles: list[BillingCycle], cutoff: date
 ) -> tuple[list[BillingCycle], list[BillingCycle]]:
@@ -135,9 +154,10 @@ def _split_cycles(
 
 
 def _first_open_date(anchor: date, history: list[BillingCycle], today: date) -> date:
-    if not history or history[-1].due_date < anchor:
+    # A late payment starts its period after the due date, so compare period starts.
+    if not history or history[-1].period_start < anchor:
         return anchor
-    return max(today, history[-1].due_date + timedelta(days=1))
+    return max(today, history[-1].period_start + timedelta(days=1))
 
 
 def _billing_periods(

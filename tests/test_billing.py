@@ -218,8 +218,61 @@ class PaymentTest(unittest.TestCase):
 
         self.assertEqual(subscription.cycles[1].status, CycleStatus.paid)
         self.assertEqual(subscription.cycles[1].paid_on, TODAY)
-        self.assertEqual(cash_by_month([subscription], 2030)[1], 12_000)
+        self.assertEqual(cash_by_month([subscription], 2030)[0], 10_000 + 12_000)
         self.assertEqual(next_open_cycle(subscription).due_date, date(2030, 3, 10))
+
+    def test_late_payment_restarts_the_schedule(self):
+        subscription = make_subscription()
+        sync_cycles(subscription, TODAY)
+        late = date(2030, 2, 14)
+        sync_cycles(subscription, late)
+        paid = next_open_cycle(subscription)
+        mark_paid(paid, 10_000, late)
+        sync_cycles(subscription, late)
+
+        self.assertEqual((paid.due_date, paid.period_start), (date(2030, 2, 10), late))
+        self.assertEqual(paid.period_end, date(2030, 3, 13))
+        self.assertEqual(due_dates(subscription)[2:4], [date(2030, 3, 14), date(2030, 4, 14)])
+
+    def test_late_payment_recorded_later_moves_overdue_cycles_too(self):
+        subscription = make_subscription()
+        sync_cycles(subscription, TODAY)
+        today = date(2030, 4, 20)
+        sync_cycles(subscription, today)
+        mark_paid(next_open_cycle(subscription), 10_000, date(2030, 2, 14))
+        sync_cycles(subscription, today)
+
+        self.assertEqual(
+            due_dates(subscription)[2:5], [date(2030, 3, 14), date(2030, 4, 14), date(2030, 5, 14)]
+        )
+        self.assertEqual(next_open_cycle(subscription).due_date, date(2030, 3, 14))
+
+    def test_early_and_on_time_payments_keep_the_schedule(self):
+        for paid_on in (date(2030, 2, 8), date(2030, 2, 10)):
+            with self.subTest(paid_on=paid_on):
+                subscription = make_subscription()
+                sync_cycles(subscription, TODAY)
+                before = due_dates(subscription)
+                mark_paid(next_open_cycle(subscription), 10_000, paid_on)
+                sync_cycles(subscription, TODAY)
+                self.assertEqual(due_dates(subscription), before)
+
+    def test_old_payment_does_not_move_a_schedule_that_was_paid_since(self):
+        subscription = make_subscription()
+        sync_cycles(subscription, TODAY)
+        mark_paid(subscription.cycles[2], 10_000, date(2030, 3, 10))
+        before = due_dates(subscription)
+        mark_paid(subscription.cycles[1], 10_000, date(2030, 3, 12))
+
+        self.assertEqual(due_dates(subscription), before)
+
+    def test_cash_counts_in_the_month_it_was_paid(self):
+        subscription = make_subscription(every=6)
+        sync_cycles(subscription, TODAY)
+        mark_paid(next_open_cycle(subscription), 10_000, date(2030, 8, 2))
+
+        cash = cash_by_month([subscription], 2030)
+        self.assertEqual((cash[6], cash[7]), (0, 10_000))
 
 
 class SpreadCostTest(unittest.TestCase):

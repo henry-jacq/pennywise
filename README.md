@@ -51,6 +51,9 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
 
+A late payment starts a new period on the day you paid, so later due dates move with it. An early
+payment keeps them as they were.
+
 All except `subs list` also plan payments 18 months ahead and save that plan.
 
 ## Development
