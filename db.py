@@ -1,22 +1,25 @@
-from sqlalchemy import create_engine, text
+"""Database engine, sessions and setup."""
+
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema
 
 from config import settings
+from models import SCHEMA
+
+ALEMBIC_INI = Path(__file__).with_name("alembic.ini")
+
+engine = create_engine(settings["DB_URL"])
+SessionLocal = sessionmaker(engine)
 
 
-# Create the SQLAlchemy engine
-engine = create_engine(settings.get("DB_URL"))
-
-# Test the connection
-with engine.connect() as connection:
-    result = connection.execute(text("SELECT version();"))
-    print("Connected to:", result.scalar())
-
-# Create the schema if not exists
-with engine.begin() as conn:
-    conn.execute(CreateSchema("dbo", if_not_exists=True))
-
-# Create all tables
-from models import Base
-Base.metadata.create_all(bind=engine)
-
+def init_db() -> None:
+    """Create the schema if needed, then apply every pending migration."""
+    # Alembic keeps its version table in this schema, so it must exist first.
+    with engine.begin() as connection:
+        connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
+    command.upgrade(Config(ALEMBIC_INI), "head")

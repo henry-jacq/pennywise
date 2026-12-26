@@ -1,0 +1,81 @@
+# Example starting data. Every value here is made up.
+# Copy this file, keep your copy out of git, and load it with:
+#   pennywise db seed <your copy>
+#
+# - Amounts are in rupees: a whole number (500) or quoted text ("499.50"), never 499.50.
+# - Dates are written without quotes: 2026-01-31.
+# - Names must be unique within a section. `account` and `category` refer to names in this file.
+# - Loading again adds new names only. It never changes rows that already exist.
+# - Allowed values for fields such as `type` and `kind` are listed in models/enums.py.
+
+[[accounts]]
+name = "Example Bank"
+type = "bank"
+opening_balance = 10000
+
+[[accounts]]
+name = "Example Wallet"
+type = "wallet"
+
+[[income_sources]]
+name = "Example salary"
+kind = "salary"
+account = "Example Bank"
+expected_amount = 10000
+
+[[income_sources]]
+name = "Example side income"
+kind = "other"
+account = "Example Bank"
+expected_amount = 1000
+cadence = "irregular"
+allocation_policy = "flexible" # tracked, but left out of the monthly plan
+
+[[categories]]
+name = "Entertainment"
+kind = "discretionary"
+is_amortized = true # paid in lumps, seen as a monthly cost
+
+[[categories]]
+name = "Household"
+kind = "essential"
+
+# An envelope saves a little each month for uneven spending.
+[[envelopes]]
+name = "Repairs"
+category = "Household"
+monthly_contribution = 200
+target_balance = 2000
+
+# amount                 price of one payment
+# billing_interval_*     how often you are billed (default: every 1 month)
+# coverage_months        how many months one payment buys; sets the monthly cost
+# anchor_date            date of your last payment
+[[subscriptions]]
+name = "Music streaming"
+category = "Entertainment"
+account = "Example Wallet"
+amount = "99.50"
+coverage_months = 1
+anchor_date = 2026-01-01
+payment_mode = "auto_debit"
+
+[[subscriptions]]
+name = "Magazine"
+category = "Entertainment"
+account = "Example Bank"
+amount = 1200
+billing_interval_unit = "year"
+coverage_months = 12
+anchor_date = 2026-01-01
+payment_mode = "card"
+auto_renew = false
+lapse_impact = "service_stops" # what breaks if you forget to pay
+utilization = 3                # how much you use it, from 1 to 5
+
+[[goals]]
+name = "Rainy day fund"
+kind = "emergency_fund"
+target_amount = 10000
+monthly_contribution = 500
+target_date = 2030-01-01

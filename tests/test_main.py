@@ -1,0 +1,49 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+# Set before importing main, so these tests can never reach a real database.
+os.environ["DATABASE_URL"] = "postgresql+psycopg://nobody@127.0.0.1:1/unused"
+
+from main import app
+
+
+def seed_with(text: str):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "seed.toml"
+        path.write_text(text, encoding="utf-8")
+        return CliRunner().invoke(app, ["db", "seed", str(path)])
+
+
+class SeedCommandTest(unittest.TestCase):
+    def test_invalid_value_names_the_field(self):
+        result = seed_with('[[accounts]]\nname = ""')
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("accounts.0.name", result.output)
+
+    def test_malformed_file_is_reported(self):
+        result = seed_with("[[accounts]")
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("not valid TOML", result.output)
+
+    def test_problem_across_the_file_is_reported(self):
+        account = '[[accounts]]\nname = "Example Bank"\n'
+
+        result = seed_with(account * 2)
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("file: Value error, duplicate name", result.output)
+
+    def test_missing_file_is_reported(self):
+        result = CliRunner().invoke(app, ["db", "seed", "no_such_file.toml"])
+
+        self.assertEqual(result.exit_code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

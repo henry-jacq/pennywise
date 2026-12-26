@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pennywise"
+version = "0.1.0"
+description = "Personal finance tracker"
+requires-python = ">=3.14"
+dynamic = ["dependencies"]
+
+[project.scripts]
+pennywise = "main:app"
+
+[tool.setuptools]
+py-modules = ["config", "db", "main", "money", "schemas", "seed"]
+packages = ["models"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
