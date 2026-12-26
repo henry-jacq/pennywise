@@ -21,6 +21,12 @@ from app.models import (
 )
 from app.schemas import AllocationPlanCreate, AllocationPlanLineCreate, PlanFile
 
+TARGET_MODELS = {
+    PlanTargetType.category: ExpenseCategory,
+    PlanTargetType.envelope: Envelope,
+    PlanTargetType.goal: Goal,
+}
+
 
 def load_plan_file(path: Path) -> PlanFile:
     return PlanFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
@@ -48,11 +54,19 @@ def build_plan(session: Session, plan_file: PlanFile) -> AllocationPlanCreate:
     )
 
 
+def find_plan(session: Session, month: str) -> AllocationPlan | None:
+    return session.scalars(
+        select(AllocationPlan).where(AllocationPlan.month == month)
+    ).one_or_none()
+
+
+def line_name(session: Session, line: PlanLine) -> str:
+    return session.get_one(TARGET_MODELS[line.target_type], line.target_id).name
+
+
 def save_plan(session: Session, plan: AllocationPlanCreate) -> None:
     """Store the plan for its month, replacing an earlier version unless it is closed."""
-    existing = session.scalars(
-        select(AllocationPlan).where(AllocationPlan.month == plan.month)
-    ).one_or_none()
+    existing = find_plan(session, plan.month)
     if existing and existing.status == PlanStatus.closed:
         raise ValueError(f"{plan.month} is closed")
     if existing:

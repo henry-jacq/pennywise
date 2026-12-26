@@ -74,9 +74,23 @@ class TransactionCommandTest(unittest.TestCase):
                 self.assertIn(message, result.output)
 
 
+class IncomeCommandTest(unittest.TestCase):
+    def test_edit_needs_a_change(self):
+        result = CliRunner().invoke(cli, ["income", "edit", "Salary"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("give --amount", result.output)
+
+    def test_bad_amount_is_rejected(self):
+        for amount in ("0", "1.234"):
+            with self.subTest(amount=amount):
+                result = CliRunner().invoke(cli, ["income", "edit", "Salary", "--amount", amount])
+                self.assertEqual(result.exit_code, 2)
+
+
 class MonthArgumentTest(unittest.TestCase):
     def test_bad_month_is_rejected(self):
-        for arguments in (["close", "2030-13"], ["tx", "list", "January"]):
+        for arguments in (["close", "2030-13"], ["tx", "list", "January"], ["plan", "show", "x"]):
             with self.subTest(arguments=arguments):
                 result = CliRunner().invoke(cli, arguments)
                 self.assertEqual(result.exit_code, 2)

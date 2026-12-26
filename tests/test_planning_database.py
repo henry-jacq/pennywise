@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from app.services.planning import build_plan, load_plan_file
+from app.services.planning import build_plan, find_plan, line_name, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
 from tests.database import DatabaseTestCase
 
@@ -35,6 +35,21 @@ class BuildPlanDatabaseTest(DatabaseTestCase):
 
         with self.assertRaisesRegex(ValueError, "unknown category 'Nope'"):
             build_plan(self.session, self.plan_file)
+
+    def test_saved_plan_can_be_shown_with_names(self):
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+
+        plan = find_plan(self.session, "2030-01")
+        self.assertEqual(
+            {line_name(self.session, line): line.amount_paise for line in plan.lines},
+            {
+                "Household": 650_000,
+                "Entertainment": 280_000,
+                "Repairs": 20_000,
+                "Rainy day fund": 50_000,
+            },
+        )
+        self.assertIsNone(find_plan(self.session, "2030-02"))
 
 
 if __name__ == "__main__":

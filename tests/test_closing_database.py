@@ -16,6 +16,7 @@ from app.services.closing import (
     require_open_month,
     summarise_month,
 )
+from app.services.envelopes import spent_since_close
 from app.services.goals import contribute
 from app.services.planning import build_plan, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
@@ -128,6 +129,18 @@ class CloseMonthTest(DatabaseTestCase):
             with self.assertRaisesRegex(ValueError, "2030-01 is closed"):
                 change()
         require_open_month(self.session, AFTER)
+
+    def test_envelope_spending_counts_until_its_month_is_closed(self):
+        envelope = self.session.scalars(select(Envelope)).one()
+        self.assertEqual(spent_since_close(self.session)[envelope.id], 0)
+
+        self.spend("150", envelope="Repairs")
+        self.spend("20", day=AFTER, envelope="Repairs")
+        self.spend("5", category="Household")
+        self.assertEqual(spent_since_close(self.session)[envelope.id], 17_000)
+
+        close_month(self.session, *self.summarise())
+        self.assertEqual(spent_since_close(self.session)[envelope.id], 2_000)
 
     def test_overspent_envelope_stops_the_close(self):
         self.spend("250", envelope="Repairs")

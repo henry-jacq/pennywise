@@ -28,6 +28,7 @@ from app.models import (
     TxnDirection,
 )
 from app.services.billing import monthly_shares
+from app.services.planning import find_plan
 from app.services.transactions import transactions_in
 
 
@@ -82,9 +83,7 @@ def require_open_month(session: Session, day: date) -> None:
 def plan_to_close(session: Session, month: str, today: date) -> AllocationPlan:
     if today < month_bounds(month)[1]:
         raise ValueError(f"{month} is not over yet")
-    plan = session.scalars(
-        select(AllocationPlan).where(AllocationPlan.month == month)
-    ).one_or_none()
+    plan = find_plan(session, month)
     if plan is None:
         raise ValueError(f"{month} has no saved plan. Add one with: pennywise plan save FILE")
     if plan.status == PlanStatus.closed:

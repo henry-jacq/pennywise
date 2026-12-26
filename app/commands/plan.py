@@ -1,5 +1,6 @@
 """`pennywise plan`: decide where each month's income goes."""
 
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 
@@ -7,11 +8,13 @@ import typer
 import yaml
 from sqlalchemy.orm import Session
 
+from app.cli.options import check_month
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
+from app.core.months import month_of
 from app.schemas import AllocationPlanCreate
-from app.services.planning import build_plan, load_plan_file, save_plan
+from app.services.planning import build_plan, find_plan, line_name, load_plan_file, save_plan
 
 plan_app = typer.Typer(no_args_is_help=True, help="Plan where each month's income goes.")
 
@@ -37,6 +40,26 @@ def plan_save(file: PlanPath) -> None:
         plan = _checked_plan(session, file)
         save_plan(session, plan)
     typer.echo(f"Saved the plan for {plan.month}.")
+
+
+@plan_app.command("show")
+@show_problems()
+def plan_show(
+    month: Annotated[
+        str | None, typer.Argument(callback=check_month, help="Month. Default: this month.")
+    ] = None,
+) -> None:
+    """Show the plan saved for a month."""
+    month = month or month_of(date.today())
+    with SessionLocal() as session:
+        plan = find_plan(session, month)
+        if plan is None:
+            raise ValueError(f"{month} has no saved plan")
+        typer.echo(f"{month} ({plan.status.value})")
+        for line in plan.lines:
+            name = f"{line_name(session, line)} ({line.target_type.value})"
+            typer.echo(f"{name:<45} {format_inr(line.amount_paise):>14}")
+        typer.echo(f"{'Total':<45} {format_inr(plan.allocated_paise):>14}")
 
 
 def _checked_plan(session: Session, file: Path) -> AllocationPlanCreate:
