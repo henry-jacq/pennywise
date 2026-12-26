@@ -1,17 +1,13 @@
-"""Runs seed() against Postgres. Set TEST_DATABASE_URL to an empty, disposable database."""
+"""Runs seed() against Postgres."""
 
-import os
 import unittest
 
-from sqlalchemy import create_engine, func, select
-from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema
+from sqlalchemy import func, select
 
-from app.models import SCHEMA, Account, Base, Subscription, SubscriptionPrice
+from app.models import Account, Subscription, SubscriptionPrice
 from app.schemas import SeedData
 from app.services.seed import seed
-
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+from tests.database import DatabaseTestCase
 
 
 def example_data(opening_balance: int = 100) -> SeedData:
@@ -34,18 +30,7 @@ def example_data(opening_balance: int = 100) -> SeedData:
     )
 
 
-@unittest.skipUnless(TEST_DATABASE_URL, "TEST_DATABASE_URL is not set")
-class SeedDatabaseTest(unittest.TestCase):
-    def setUp(self):
-        engine = create_engine(TEST_DATABASE_URL)
-        self.addCleanup(engine.dispose)
-        connection = engine.connect()
-        self.addCleanup(connection.close)  # closing rolls everything back
-        connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
-        Base.metadata.create_all(connection)
-        self.session = Session(connection)
-        self.addCleanup(self.session.close)
-
+class SeedDatabaseTest(DatabaseTestCase):
     def test_adds_each_row_with_one_price(self):
         self.assertEqual(seed(self.session, example_data()), 3)
 

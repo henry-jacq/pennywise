@@ -1,36 +1,25 @@
-"""Runs the transaction service against Postgres. Set TEST_DATABASE_URL to a disposable database."""
+"""Runs the transaction service against Postgres."""
 
-import os
 import unittest
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema
+from sqlalchemy import select
 
-from app.models import SCHEMA, Account, Base, CycleStatus, Subscription, Transaction, TxnDirection
+from app.models import Account, CycleStatus, Subscription, Transaction, TxnDirection
 from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
 from app.services.seed import load_seed_file, seed
 from app.services.transactions import build_transaction, likely_payments, pay_cycle, settle_cycle
+from tests.database import DatabaseTestCase
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 EXAMPLE_FILE = Path(__file__).parent.parent / "seed.example.toml"
 TODAY = date(2026, 1, 28)
 
 
-@unittest.skipUnless(TEST_DATABASE_URL, "TEST_DATABASE_URL is not set")
-class TransactionDatabaseTest(unittest.TestCase):
+class TransactionDatabaseTest(DatabaseTestCase):
     def setUp(self):
-        engine = create_engine(TEST_DATABASE_URL)
-        self.addCleanup(engine.dispose)
-        connection = engine.connect()
-        self.addCleanup(connection.close)  # closing rolls everything back
-        connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
-        Base.metadata.create_all(connection)
-        self.session = Session(connection)
-        self.addCleanup(self.session.close)
+        super().setUp()
         seed(self.session, load_seed_file(EXAMPLE_FILE))
         self.subscriptions = list(self.session.scalars(select(Subscription)))
         for subscription in self.subscriptions:

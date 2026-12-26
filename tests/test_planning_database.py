@@ -1,32 +1,18 @@
-"""Runs build_plan() against Postgres. Set TEST_DATABASE_URL to an empty, disposable database."""
+"""Runs build_plan() against Postgres."""
 
-import os
 import unittest
 from pathlib import Path
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema
-
-from app.models import SCHEMA, Base
 from app.services.planning import build_plan, load_plan_file
 from app.services.seed import load_seed_file, seed
+from tests.database import DatabaseTestCase
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 ROOT = Path(__file__).parent.parent
 
 
-@unittest.skipUnless(TEST_DATABASE_URL, "TEST_DATABASE_URL is not set")
-class BuildPlanDatabaseTest(unittest.TestCase):
+class BuildPlanDatabaseTest(DatabaseTestCase):
     def setUp(self):
-        engine = create_engine(TEST_DATABASE_URL)
-        self.addCleanup(engine.dispose)
-        connection = engine.connect()
-        self.addCleanup(connection.close)  # closing rolls everything back
-        connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
-        Base.metadata.create_all(connection)
-        self.session = Session(connection)
-        self.addCleanup(self.session.close)
+        super().setUp()
         seed(self.session, load_seed_file(ROOT / "seed.example.toml"))
         self.plan_file = load_plan_file(ROOT / "plan.example.yaml")
 

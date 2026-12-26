@@ -1,19 +1,14 @@
-"""Runs sync_cycles() against Postgres. Set TEST_DATABASE_URL to an empty, disposable database."""
+"""Runs sync_cycles() against Postgres."""
 
-import os
 import unittest
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema
+from sqlalchemy import select
 
 from app.services.billing import sync_cycles
 from app.models import (
-    SCHEMA,
     Account,
-    Base,
     CategoryKind,
     ExpenseCategory,
     PaymentMode,
@@ -21,22 +16,14 @@ from app.models import (
     SubscriptionPrice,
     SubscriptionStatus,
 )
+from tests.database import DatabaseTestCase
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 TODAY = date(2030, 1, 15)
 
 
-@unittest.skipUnless(TEST_DATABASE_URL, "TEST_DATABASE_URL is not set")
-class SyncCyclesDatabaseTest(unittest.TestCase):
+class SyncCyclesDatabaseTest(DatabaseTestCase):
     def setUp(self):
-        engine = create_engine(TEST_DATABASE_URL)
-        self.addCleanup(engine.dispose)
-        connection = engine.connect()
-        self.addCleanup(connection.close)  # closing rolls everything back
-        connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
-        Base.metadata.create_all(connection)
-        self.session = Session(connection)
-        self.addCleanup(self.session.close)
+        super().setUp()
         self.session.add(
             Subscription(
                 name="Magazine",
