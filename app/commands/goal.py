@@ -5,8 +5,8 @@ from datetime import date
 import typer
 from sqlalchemy import select
 
-from app.commands.options import PaidAmount, PastDate
-from app.commands.problems import show_problems
+from app.cli.options import PaidAmount, PastDate
+from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import Goal

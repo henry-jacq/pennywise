@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from app.commands.problems import show_problems
+from app.cli.problems import show_problems
 from app.core.db import SessionLocal, init_db
 from app.services.seed import load_seed_file, seed
 

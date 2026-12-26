@@ -5,9 +5,9 @@ from typing import Annotated
 
 import typer
 
-from app.commands.options import check_month
-from app.commands.problems import show_problems
-from app.commands.reports import alert_report, month_report
+from app.cli.options import check_month
+from app.cli.problems import show_problems
+from app.reports.text import alert_report, month_report
 from app.core.config import mail_settings
 from app.core.db import SessionLocal
 from app.core.mail import build_message, send_message

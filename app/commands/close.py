@@ -4,9 +4,9 @@ from datetime import date
 
 import typer
 
-from app.commands.options import Month
-from app.commands.problems import show_problems
-from app.commands.reports import month_report
+from app.cli.options import Month
+from app.cli.problems import show_problems
+from app.reports.text import month_report
 from app.core.db import SessionLocal
 from app.services.closing import close_month, plan_to_close, summarise_month
 from app.services.subscriptions import synced_subscriptions

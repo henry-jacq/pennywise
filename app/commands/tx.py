@@ -6,8 +6,8 @@ from typing import Annotated
 import typer
 from sqlalchemy.orm import Session
 
-from app.commands.options import PastDate, check_month
-from app.commands.problems import show_problems
+from app.cli.options import PastDate, check_month
+from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.core.months import month_of

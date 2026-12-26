@@ -8,8 +8,8 @@ import typer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.commands.problems import show_problems
-from app.commands.reports import alert_report
+from app.cli.problems import show_problems
+from app.reports.text import alert_report
 from app.commands.subs_change import change_app
 from app.core.db import SessionLocal
 from app.core.money import format_inr

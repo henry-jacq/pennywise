@@ -134,7 +134,9 @@ The emails contain your real figures, so send them only to people you trust.
 | Path | Holds |
 |---|---|
 | `main.py` | Entry point; connects the command groups |
-| `app/commands/` | One file per command group: input, output and nothing else |
+| `app/commands/` | One file per command group, and nothing else |
+| `app/cli/` | Options and error messages shared by the commands |
+| `app/reports/` | What the reports contain, as text and as styled email |
 | `app/services/` | The logic: billing, planning, seeding, transactions, closing, goals, alerts |
 | `app/core/` | What everything else builds on: config, database, money, email |
 | `systemd/` | Timers that send the emails |

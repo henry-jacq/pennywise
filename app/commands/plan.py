@@ -7,7 +7,7 @@ import typer
 import yaml
 from sqlalchemy.orm import Session
 
-from app.commands.problems import show_problems
+from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.schemas import AllocationPlanCreate

@@ -5,8 +5,8 @@ from typing import Annotated
 
 import typer
 
-from app.commands.options import PaidAmount, PastDate, parse_amount
-from app.commands.problems import show_problems
+from app.cli.options import PaidAmount, PastDate, parse_amount
+from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import CycleStatus, LapseImpact, Subscription
