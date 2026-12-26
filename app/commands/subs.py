@@ -16,6 +16,7 @@ from app.services.billing import (
     sync_cycles,
 )
 from app.commands.options import PastDate
+from app.commands.problems import show_problems
 from app.core.db import SessionLocal
 from app.models import CycleStatus, Subscription, SubscriptionStatus
 from app.core.money import format_inr, to_paise
@@ -66,6 +67,7 @@ def subs_list() -> None:
 
 
 @subs_app.command("upcoming")
+@show_problems()
 def subs_upcoming(
     days: Annotated[int, typer.Option(min=0, help="How many days ahead to look.")] = 60,
 ) -> None:
@@ -88,24 +90,19 @@ def subs_upcoming(
 
 
 @subs_app.command("pay")
+@show_problems()
 def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
     """Mark the oldest unpaid payment as paid and record the transaction."""
     today = date.today()
     paid_on = on.date() if on else today
     with SessionLocal.begin() as session:
-        try:
-            require_open_month(session, paid_on)
-        except ValueError as error:
-            typer.echo(str(error), err=True)
-            raise typer.Exit(code=1)
+        require_open_month(session, paid_on)
         subscriptions = {sub.name: sub for sub in synced_subscriptions(session, today)}
         if name not in subscriptions:
-            typer.echo(f"No subscription called {name!r}. Known: {', '.join(subscriptions)}", err=True)
-            raise typer.Exit(code=1)
+            raise ValueError(f"{name!r} not found. Known: {', '.join(subscriptions)}")
         cycle = next_open_cycle(subscriptions[name])
         if cycle is None:
-            typer.echo(f"{name} has no unpaid payments.", err=True)
-            raise typer.Exit(code=1)
+            raise ValueError(f"{name} has no unpaid payments")
 
         expected = cycle.expected_amount_paise
         paid = expected if amount is None else amount
@@ -122,6 +119,7 @@ def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
 
 
 @subs_app.command("calendar")
+@show_problems()
 def subs_calendar(year: Year) -> None:
     """Show the cash needed each month and flag expensive months."""
     today = date.today()
@@ -136,6 +134,7 @@ def subs_calendar(year: Year) -> None:
 
 
 @subs_app.command("accrual")
+@show_problems()
 def subs_accrual(year: Year) -> None:
     """Show the cost of each month, with payments spread over what they cover."""
     today = date.today()
@@ -146,12 +145,8 @@ def subs_accrual(year: Year) -> None:
 
 def synced_subscriptions(session: Session, today: date) -> list[Subscription]:
     subscriptions = list(session.scalars(select(Subscription)))
-    try:
-        for subscription in subscriptions:
-            sync_cycles(subscription, today)
-    except ValueError as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(code=1)
+    for subscription in subscriptions:
+        sync_cycles(subscription, today)
     return subscriptions
 
 

@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 
-from app.commands.problems import print_problems
+from app.commands.problems import show_problems
 from app.core.db import SessionLocal, init_db
 from app.services.seed import load_seed_file, seed
 
@@ -26,15 +25,13 @@ def db_init() -> None:
 
 
 @db_app.command("seed")
+@show_problems()
 def db_seed(file: SeedFile) -> None:
     """Add starting data. Existing rows are left alone."""
     try:
         data = load_seed_file(file)
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         typer.echo(f"{file} is not valid TOML: {error}", err=True)
-        raise typer.Exit(code=1)
-    except ValidationError as error:
-        print_problems(error)
         raise typer.Exit(code=1)
 
     with SessionLocal.begin() as session:

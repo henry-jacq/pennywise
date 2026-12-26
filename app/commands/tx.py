@@ -4,11 +4,10 @@ from datetime import date
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.commands.options import PastDate, check_month
-from app.commands.problems import print_problems
+from app.commands.problems import show_problems
 from app.commands.subs import synced_subscriptions
 from app.core.db import SessionLocal
 from app.core.money import format_inr
@@ -37,6 +36,7 @@ SIGNS = {TxnDirection.inflow: "+", TxnDirection.outflow: "-", TxnDirection.trans
 
 
 @tx_app.command("add")
+@show_problems()
 def tx_add(
     amount: Annotated[str, typer.Argument(help="Amount in rupees.")],
     category: Annotated[Text, typer.Option(help="Money spent on a category.")] = None,
@@ -50,30 +50,23 @@ def tx_add(
     note: Annotated[Text, typer.Option(help="A short description.")] = None,
 ) -> None:
     """Record one transaction. Give one of --category, --envelope, --income or --to."""
-    try:
-        entry = TransactionCreate(
-            amount=amount,
-            date=on.date() if on else date.today(),
-            category=category,
-            envelope=envelope,
-            income=income,
-            to_account=to,
-            account=account,
-            note=note,
-        )
-        with SessionLocal.begin() as session:
-            require_open_month(session, entry.date)
-            transaction = build_transaction(session, entry)
-            cycle = _ask_for_payment(session, transaction) if entry.category else None
-            if cycle:
-                settle_cycle(cycle, transaction)
-            session.add(transaction)
-    except ValidationError as error:
-        print_problems(error)
-        raise typer.Exit(code=1)
-    except ValueError as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(code=1)
+    entry = TransactionCreate(
+        amount=amount,
+        date=on.date() if on else date.today(),
+        category=category,
+        envelope=envelope,
+        income=income,
+        to_account=to,
+        account=account,
+        note=note,
+    )
+    with SessionLocal.begin() as session:
+        require_open_month(session, entry.date)
+        transaction = build_transaction(session, entry)
+        cycle = _ask_for_payment(session, transaction) if entry.category else None
+        if cycle:
+            settle_cycle(cycle, transaction)
+        session.add(transaction)
     typer.echo(f"Saved {format_inr(entry.amount)} on {entry.date}.")
 
 
@@ -90,18 +83,14 @@ def tx_list(
 
 
 @tx_app.command("delete")
+@show_problems()
 def tx_delete(number: Annotated[int, typer.Argument(help="Number shown by tx list.")]) -> None:
     """Delete one transaction. A subscription payment becomes unpaid again."""
     with SessionLocal.begin() as session:
         transaction = session.get(Transaction, number)
         if transaction is None:
-            typer.echo(f"No transaction {number}.", err=True)
-            raise typer.Exit(code=1)
-        try:
-            require_open_month(session, transaction.txn_date)
-        except ValueError as error:
-            typer.echo(str(error), err=True)
-            raise typer.Exit(code=1)
+            raise ValueError(f"no transaction {number}")
+        require_open_month(session, transaction.txn_date)
 
         typer.echo(_describe(session, transaction))
         cycle = transaction.billing_cycle

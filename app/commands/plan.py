@@ -5,10 +5,9 @@ from typing import Annotated
 
 import typer
 import yaml
-from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.commands.problems import print_problems
+from app.commands.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.schemas import AllocationPlanCreate
@@ -22,6 +21,7 @@ PlanPath = Annotated[
 
 
 @plan_app.command("validate")
+@show_problems()
 def plan_validate(file: PlanPath) -> None:
     """Check that a plan uses exactly the month's income."""
     with SessionLocal() as session:
@@ -30,25 +30,19 @@ def plan_validate(file: PlanPath) -> None:
 
 
 @plan_app.command("save")
+@show_problems()
 def plan_save(file: PlanPath) -> None:
     """Check a plan and store it for its month, replacing the earlier version."""
     with SessionLocal.begin() as session:
         plan = _checked_plan(session, file)
-        try:
-            save_plan(session, plan)
-        except ValueError as error:
-            typer.echo(str(error), err=True)
-            raise typer.Exit(code=1)
+        save_plan(session, plan)
     typer.echo(f"Saved the plan for {plan.month}.")
 
 
 def _checked_plan(session: Session, file: Path) -> AllocationPlanCreate:
     try:
-        return build_plan(session, load_plan_file(file))
+        plan_file = load_plan_file(file)
     except (yaml.YAMLError, UnicodeDecodeError) as error:
         typer.echo(f"{file} is not valid YAML: {error}", err=True)
-    except ValidationError as error:
-        print_problems(error)
-    except ValueError as error:
-        typer.echo(str(error), err=True)
-    raise typer.Exit(code=1)
+        raise typer.Exit(code=1)
+    return build_plan(session, plan_file)
