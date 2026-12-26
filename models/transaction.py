@@ -1,0 +1,86 @@
+from datetime import date
+from typing import Optional
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Text,
+)
+
+
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from models.base import Base, TimestampMixin, enum_col, fk
+
+from models.enums import TxnDirection
+from models.account import Account
+from models.envelope import Envelope
+from models.income import IncomeSource
+from models.subscription import Subscription
+from models.subscription import BillingCycle
+
+
+class Transaction(TimestampMixin, Base):
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    txn_date: Mapped[date] = mapped_column(Date, index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey(fk("accounts.id")))
+    direction: Mapped[TxnDirection] = enum_col(TxnDirection)
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+
+    category_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("expense_categories.id"))
+    )
+    envelope_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("envelopes.id"))
+    )
+    subscription_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("subscriptions.id"))
+    )
+    income_source_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("income_sources.id"))
+    )
+    counter_account_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("accounts.id"))
+    )
+
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    is_reconciled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    account: Mapped["Account"] = relationship(
+        back_populates="transactions", foreign_keys=[account_id]
+    )
+    counter_account: Mapped[Optional["Account"]] = relationship(
+        foreign_keys=[counter_account_id]
+    )
+    envelope: Mapped[Optional["Envelope"]] = relationship(
+        back_populates="transactions"
+    )
+    subscription: Mapped[Optional["Subscription"]] = relationship(
+        back_populates="transactions"
+    )
+    income_source: Mapped[Optional["IncomeSource"]] = relationship(
+        back_populates="transactions"
+    )
+    billing_cycle: Mapped[Optional["BillingCycle"]] = relationship(
+        back_populates="transaction"
+    )
+
+    __table_args__ = (
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        CheckConstraint(
+            "(direction <> 'transfer') OR (counter_account_id IS NOT NULL)",
+            name="transfer_needs_counter_account",
+        ),
+        CheckConstraint(
+            "counter_account_id IS NULL OR counter_account_id <> account_id",
+            name="transfer_accounts_differ",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<Transaction {self.txn_date} {self.direction} {self.amount_paise}>"
+
