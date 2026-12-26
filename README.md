@@ -59,6 +59,9 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 
 `db seed` can be run again safely: it adds new rows and leaves existing ones alone.
 
+To try every command with more data, run `bash sample/load.sh` on an empty database instead. It adds a year
+of made-up plans, payments and savings.
+
 ### Use your own data
 
 Start with an empty database, so the example rows do not mix with yours.

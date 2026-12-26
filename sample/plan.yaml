@@ -1,0 +1,77 @@
+# Made-up plan that uses the whole sample income of 75,000.
+# load.sh saves it for twelve months.
+
+month: 2027-01
+lines:
+  - category: House rent
+    amount: 18000
+  - category: Groceries
+    amount: 9000
+  - category: Transport
+    amount: 3000
+  - category: Utilities
+    amount: 2500
+  - category: Entertainment
+    amount: 2000
+  - category: Health
+    amount: 1500
+  - category: Education
+    amount: 1500
+  - category: Dining out
+    amount: 3000
+  - category: Shopping
+    amount: 2500
+  - category: Personal care
+    amount: 1000
+  - category: Insurance
+    amount: 1500
+  - category: Phone and internet
+    amount: 1500
+  - envelope: Repairs
+    amount: 1000
+  - envelope: Holidays
+    amount: 2000
+  - envelope: Gifts
+    amount: 800
+  - envelope: Festivals
+    amount: 1000
+  - envelope: Clothing
+    amount: 700
+  - envelope: Medical
+    amount: 1000
+  - envelope: Vehicle service
+    amount: 800
+  - envelope: Books
+    amount: 300
+  - envelope: Home items
+    amount: 900
+  - envelope: Pet care
+    amount: 400
+  - envelope: Electronics
+    amount: 600
+  - envelope: Taxes
+    amount: 500
+  - goal: Rainy day fund
+    amount: 1500
+  - goal: New laptop
+    amount: 1500
+  - goal: Camera
+    amount: 1500
+  - goal: Bicycle
+    amount: 1500
+  - goal: Index fund
+    amount: 1500
+  - goal: Gold
+    amount: 1500
+  - goal: Wedding gift
+    amount: 1500
+  - goal: Driving course
+    amount: 1500
+  - goal: Furniture
+    amount: 1500
+  - goal: House deposit
+    amount: 1500
+  - goal: Parents trip
+    amount: 1500
+  - goal: Retirement
+    amount: 1500

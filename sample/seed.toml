@@ -1,0 +1,564 @@
+# Made-up data for trying every command. Load everything with: bash sample/load.sh
+
+[[accounts]]
+name = "Sample Bank"
+type = "bank"
+opening_balance = 40000
+
+[[accounts]]
+name = "Second Bank"
+type = "bank"
+opening_balance = 15000
+
+[[accounts]]
+name = "Joint Bank"
+type = "bank"
+opening_balance = 8000
+
+[[accounts]]
+name = "Old Bank"
+type = "bank"
+opening_balance = 500
+is_active = false
+
+[[accounts]]
+name = "Cash Wallet"
+type = "cash"
+opening_balance = 2000
+
+[[accounts]]
+name = "Travel Cash"
+type = "cash"
+opening_balance = 1000
+
+[[accounts]]
+name = "Phone Wallet"
+type = "wallet"
+opening_balance = 1500
+
+[[accounts]]
+name = "Metro Card"
+type = "wallet"
+opening_balance = 300
+
+[[accounts]]
+name = "Food Card"
+type = "wallet"
+opening_balance = 700
+
+[[accounts]]
+name = "Stock Broker"
+type = "broker"
+opening_balance = 25000
+
+[[accounts]]
+name = "Fund Broker"
+type = "broker"
+opening_balance = 10000
+
+[[accounts]]
+name = "Credit Card"
+type = "credit_card"
+opening_balance = 0
+
+[[income_sources]]
+name = "Main job"
+kind = "salary"
+account = "Sample Bank"
+expected_amount = 60000
+cadence = "monthly"
+allocation_policy = "allocated"
+
+[[income_sources]]
+name = "Evening job"
+kind = "salary"
+account = "Sample Bank"
+expected_amount = 8000
+cadence = "monthly"
+allocation_policy = "allocated"
+
+[[income_sources]]
+name = "Tuition"
+kind = "other"
+account = "Sample Bank"
+expected_amount = 7000
+cadence = "monthly"
+allocation_policy = "allocated"
+
+[[income_sources]]
+name = "Online shop"
+kind = "other"
+account = "Sample Bank"
+expected_amount = 12000
+cadence = "monthly"
+allocation_policy = "flexible"
+
+[[income_sources]]
+name = "Craft stall"
+kind = "other"
+account = "Sample Bank"
+expected_amount = 1500
+cadence = "monthly"
+allocation_policy = "flexible"
+
+[[income_sources]]
+name = "Savings interest"
+kind = "interest"
+account = "Sample Bank"
+expected_amount = 900
+cadence = "quarterly"
+allocation_policy = "flexible"
+
+[[income_sources]]
+name = "Deposit interest"
+kind = "interest"
+account = "Sample Bank"
+expected_amount = 4000
+cadence = "annual"
+allocation_policy = "flexible"
+
+[[income_sources]]
+name = "Freelance"
+kind = "other"
+account = "Sample Bank"
+expected_amount = 5000
+cadence = "irregular"
+allocation_policy = "flexible"
+
+[[income_sources]]
+name = "Refunds"
+kind = "other"
+account = "Sample Bank"
+expected_amount = 500
+cadence = "irregular"
+allocation_policy = "flexible"
+
+[[income_sources]]
+name = "Yearly bonus"
+kind = "salary"
+account = "Sample Bank"
+expected_amount = 30000
+cadence = "annual"
+allocation_policy = "allocated"
+
+[[income_sources]]
+name = "Dividends"
+kind = "other"
+account = "Sample Bank"
+expected_amount = 1200
+cadence = "quarterly"
+allocation_policy = "allocated"
+
+[[income_sources]]
+name = "Old job"
+kind = "salary"
+account = "Sample Bank"
+expected_amount = 20000
+cadence = "monthly"
+allocation_policy = "allocated"
+is_active = false
+
+[[categories]]
+name = "House rent"
+kind = "essential"
+
+[[categories]]
+name = "Groceries"
+kind = "essential"
+
+[[categories]]
+name = "Transport"
+kind = "essential"
+
+[[categories]]
+name = "Utilities"
+kind = "essential"
+is_amortized = true
+
+[[categories]]
+name = "Entertainment"
+kind = "discretionary"
+is_amortized = true
+
+[[categories]]
+name = "Health"
+kind = "essential"
+is_amortized = true
+
+[[categories]]
+name = "Education"
+kind = "essential"
+is_amortized = true
+
+[[categories]]
+name = "Dining out"
+kind = "discretionary"
+
+[[categories]]
+name = "Shopping"
+kind = "discretionary"
+
+[[categories]]
+name = "Personal care"
+kind = "discretionary"
+
+[[categories]]
+name = "Insurance"
+kind = "essential"
+is_amortized = true
+
+[[categories]]
+name = "Phone and internet"
+kind = "essential"
+is_amortized = true
+
+[[envelopes]]
+name = "Repairs"
+category = "Utilities"
+monthly_contribution = 1000
+target_balance = 12000
+current_balance = 2000
+
+[[envelopes]]
+name = "Holidays"
+category = "Entertainment"
+monthly_contribution = 2000
+target_balance = 24000
+current_balance = 6000
+
+[[envelopes]]
+name = "Gifts"
+category = "Shopping"
+monthly_contribution = 800
+target_balance = 9600
+current_balance = 1000
+
+[[envelopes]]
+name = "Festivals"
+category = "Shopping"
+monthly_contribution = 1000
+target_balance = 12000
+current_balance = 3000
+
+[[envelopes]]
+name = "Clothing"
+category = "Shopping"
+monthly_contribution = 700
+target_balance = 8400
+current_balance = 900
+
+[[envelopes]]
+name = "Medical"
+category = "Health"
+monthly_contribution = 1000
+target_balance = 12000
+current_balance = 4000
+
+[[envelopes]]
+name = "Vehicle service"
+category = "Transport"
+monthly_contribution = 800
+target_balance = 9600
+current_balance = 1500
+
+[[envelopes]]
+name = "Books"
+category = "Education"
+monthly_contribution = 300
+target_balance = 3600
+current_balance = 200
+
+[[envelopes]]
+name = "Home items"
+category = "Shopping"
+monthly_contribution = 900
+target_balance = 10800
+current_balance = 1200
+
+[[envelopes]]
+name = "Pet care"
+category = "Personal care"
+monthly_contribution = 400
+target_balance = 4800
+current_balance = 600
+
+[[envelopes]]
+name = "Electronics"
+category = "Shopping"
+monthly_contribution = 600
+target_balance = 7200
+current_balance = 2500
+
+[[envelopes]]
+name = "Taxes"
+category = "Insurance"
+monthly_contribution = 500
+target_balance = 6000
+current_balance = 1000
+
+[[subscriptions]]
+name = "Music streaming"
+category = "Entertainment"
+account = "Phone Wallet"
+amount = 119
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-11-25
+payment_mode = "upi_mandate"
+lapse_impact = "service_stops"
+utilization = 5
+
+[[subscriptions]]
+name = "Video streaming"
+category = "Entertainment"
+account = "Credit Card"
+amount = 499
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-11-29
+payment_mode = "card"
+lapse_impact = "service_stops"
+utilization = 2
+
+[[subscriptions]]
+name = "Cloud storage"
+category = "Utilities"
+account = "Credit Card"
+amount = 130
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-11-20
+payment_mode = "card"
+lapse_impact = "data_loss"
+utilization = 4
+grace_days = 14
+
+[[subscriptions]]
+name = "Home internet"
+category = "Phone and internet"
+account = "Sample Bank"
+amount = 799
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-11-28
+payment_mode = "auto_debit"
+lapse_impact = "penalty"
+utilization = 5
+reminder_days_before = 5
+
+[[subscriptions]]
+name = "Phone plan"
+category = "Phone and internet"
+account = "Phone Wallet"
+amount = 598
+billing_interval_count = 2
+billing_interval_unit = "month"
+coverage_months = 2
+anchor_date = 2026-10-10
+payment_mode = "manual_recharge"
+lapse_impact = "service_stops"
+utilization = 5
+auto_renew = false
+reminder_days_before = 20
+
+[[subscriptions]]
+name = "Swimming pool"
+category = "Health"
+account = "Sample Bank"
+amount = 6000
+billing_interval_count = 6
+billing_interval_unit = "month"
+coverage_months = 6
+anchor_date = 2026-08-15
+payment_mode = "manual_recharge"
+lapse_impact = "none"
+utilization = 1
+auto_renew = false
+
+[[subscriptions]]
+name = "Magazine"
+category = "Education"
+account = "Second Bank"
+amount = 1200
+billing_interval_count = 1
+billing_interval_unit = "year"
+coverage_months = 12
+anchor_date = 2026-03-05
+payment_mode = "card"
+lapse_impact = "none"
+utilization = 2
+
+[[subscriptions]]
+name = "Health insurance"
+category = "Insurance"
+account = "Sample Bank"
+amount = 9600
+billing_interval_count = 1
+billing_interval_unit = "year"
+coverage_months = 12
+anchor_date = 2026-02-01
+payment_mode = "auto_debit"
+lapse_impact = "penalty"
+utilization = 3
+grace_days = 30
+reminder_days_before = 40
+
+[[subscriptions]]
+name = "Language course"
+category = "Education"
+account = "Credit Card"
+amount = 350
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-12-10
+payment_mode = "card"
+lapse_impact = "none"
+utilization = 3
+
+[[subscriptions]]
+name = "Water delivery"
+category = "Utilities"
+account = "Cash Wallet"
+amount = 90
+billing_interval_count = 1
+billing_interval_unit = "week"
+coverage_months = "0.25"
+anchor_date = 2026-12-22
+payment_mode = "cash"
+lapse_impact = "service_stops"
+utilization = 4
+
+[[subscriptions]]
+name = "Photo app"
+category = "Entertainment"
+account = "Credit Card"
+amount = 299
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-12-20
+payment_mode = "card"
+lapse_impact = "data_loss"
+utilization = 3
+status = "trial"
+trial_end_date = 2027-01-20
+
+[[subscriptions]]
+name = "News site"
+category = "Entertainment"
+account = "Second Bank"
+amount = 199
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-09-01
+payment_mode = "card"
+lapse_impact = "none"
+utilization = 1
+status = "paused"
+
+[[goals]]
+name = "Rainy day fund"
+kind = "emergency_fund"
+target_amount = 150000
+current_amount = 60000
+monthly_contribution = 1500
+priority = 10
+target_date = 2027-12-01
+
+[[goals]]
+name = "New laptop"
+kind = "purchase"
+target_amount = 80000
+current_amount = 20000
+monthly_contribution = 1500
+priority = 20
+target_date = 2027-06-01
+
+[[goals]]
+name = "Camera"
+kind = "purchase"
+target_amount = 45000
+current_amount = 9000
+monthly_contribution = 1500
+priority = 30
+
+[[goals]]
+name = "Bicycle"
+kind = "purchase"
+target_amount = 18000
+current_amount = 16000
+monthly_contribution = 1500
+priority = 40
+
+[[goals]]
+name = "Index fund"
+kind = "investment"
+target_amount = 300000
+current_amount = 25000
+monthly_contribution = 1500
+priority = 50
+
+[[goals]]
+name = "Gold"
+kind = "investment"
+target_amount = 60000
+current_amount = 12000
+monthly_contribution = 1500
+priority = 60
+
+[[goals]]
+name = "Wedding gift"
+kind = "purchase"
+target_amount = 10000
+current_amount = 3000
+monthly_contribution = 1500
+priority = 70
+target_date = 2027-03-01
+
+[[goals]]
+name = "Driving course"
+kind = "purchase"
+target_amount = 12000
+current_amount = 4000
+monthly_contribution = 1500
+priority = 80
+
+[[goals]]
+name = "Furniture"
+kind = "purchase"
+target_amount = 50000
+current_amount = 5000
+monthly_contribution = 1500
+priority = 90
+target_date = 2027-09-01
+
+[[goals]]
+name = "House deposit"
+kind = "investment"
+target_amount = 1000000
+current_amount = 50000
+monthly_contribution = 1500
+priority = 100
+
+[[goals]]
+name = "Parents trip"
+kind = "purchase"
+target_amount = 70000
+current_amount = 8000
+monthly_contribution = 1500
+priority = 110
+target_date = 2027-11-01
+
+[[goals]]
+name = "Retirement"
+kind = "investment"
+target_amount = 2000000
+current_amount = 40000
+monthly_contribution = 1500
+priority = 120
