@@ -37,7 +37,7 @@ class SeedCommandTest(unittest.TestCase):
         result = seed_with(account * 2)
 
         self.assertEqual(result.exit_code, 1)
-        self.assertIn("file: Value error, duplicate name", result.output)
+        self.assertIn("Value error, duplicate name", result.output)
 
     def test_missing_file_is_reported(self):
         result = CliRunner().invoke(cli, ["db", "seed", "no_such_file.toml"])
@@ -56,6 +56,21 @@ class PayCommandTest(unittest.TestCase):
             with self.subTest(options=options):
                 result = CliRunner().invoke(cli, ["subs", "pay", "Magazine", *options])
                 self.assertEqual(result.exit_code, 2)
+                self.assertIn(message, result.output)
+
+
+class TransactionCommandTest(unittest.TestCase):
+    def test_bad_input_is_rejected(self):
+        cases = [
+            (["100"], "exactly one"),
+            (["100", "--category", "A", "--income", "B"], "exactly one"),
+            (["0", "--category", "A"], "greater than 0"),
+            (["1.234", "--category", "A"], "invalid amount"),
+        ]
+        for arguments, message in cases:
+            with self.subTest(arguments=arguments):
+                result = CliRunner().invoke(cli, ["tx", "add", *arguments])
+                self.assertEqual(result.exit_code, 1)
                 self.assertIn(message, result.output)
 
 

@@ -7,4 +7,5 @@ from pydantic import ValidationError
 def print_problems(error: ValidationError) -> None:
     for problem in error.errors():
         location = ".".join(str(part) for part in problem["loc"])
-        typer.echo(f"{location or 'file'}: {problem['msg']}", err=True)
+        message = f"{location}: {problem['msg']}" if location else problem["msg"]
+        typer.echo(message, err=True)

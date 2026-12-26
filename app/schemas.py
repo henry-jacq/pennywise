@@ -206,3 +206,23 @@ class PlanFileLine(InputModel):
 class PlanFile(InputModel):
     month: Month
     lines: list[PlanFileLine]
+
+
+class TransactionCreate(InputModel):
+    """One movement of money. What it names decides whether it is spent, received or moved."""
+
+    amount: PositivePaise
+    date: date
+    category: Name | None = None
+    envelope: Name | None = None
+    income: Name | None = None
+    to_account: AccountName | None = None
+    account: AccountName | None = None
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def names_one_target(self) -> Self:
+        targets = [self.category, self.envelope, self.income, self.to_account]
+        if len([name for name in targets if name]) != 1:
+            raise ValueError("give exactly one category, envelope, income source or target account")
+        return self

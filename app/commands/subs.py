@@ -1,7 +1,7 @@
 """`pennywise subs`: track subscriptions."""
 
 from calendar import month_abbr
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Annotated
 
 import typer
@@ -11,14 +11,15 @@ from sqlalchemy.orm import Session
 from app.services.billing import (
     cash_by_month,
     cost_by_month,
-    mark_paid,
     next_open_cycle,
     planned_until,
     sync_cycles,
 )
+from app.commands.options import PastDate
 from app.core.db import SessionLocal
 from app.models import CycleStatus, Subscription, SubscriptionStatus
 from app.core.money import format_inr, to_paise
+from app.services.transactions import pay_cycle
 
 subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
 
@@ -35,21 +36,9 @@ def parse_amount(text: str) -> int:
     return paise
 
 
-def reject_future(day: datetime | None) -> datetime | None:
-    if day and day.date() > date.today():
-        raise typer.BadParameter("payment date is in the future")
-    return day
-
-
 Amount = Annotated[
     int | None,
     typer.Option(parser=parse_amount, metavar="RUPEES", help="Default: the expected price."),
-]
-PaidOn = Annotated[
-    datetime | None,
-    typer.Option(
-        "--on", formats=["%Y-%m-%d"], callback=reject_future, help="Payment date. Default: today."
-    ),
 ]
 
 # A month is a cash spike when it takes at least this many times the average month.
@@ -85,7 +74,7 @@ def subs_upcoming(
     with SessionLocal.begin() as session:
         due = sorted(
             (cycle.due_date, subscription.name, cycle.expected_amount_paise)
-            for subscription in _synced_subscriptions(session, today)
+            for subscription in synced_subscriptions(session, today)
             for cycle in subscription.cycles
             if cycle.status == CycleStatus.upcoming and cycle.due_date <= last_day
         )
@@ -98,12 +87,12 @@ def subs_upcoming(
 
 
 @subs_app.command("pay")
-def subs_pay(name: str, amount: Amount = None, on: PaidOn = None) -> None:
-    """Mark the oldest unpaid payment of a subscription as paid."""
+def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
+    """Mark the oldest unpaid payment as paid and record the transaction."""
     today = date.today()
     paid_on = on.date() if on else today
     with SessionLocal.begin() as session:
-        subscriptions = {sub.name: sub for sub in _synced_subscriptions(session, today)}
+        subscriptions = {sub.name: sub for sub in synced_subscriptions(session, today)}
         if name not in subscriptions:
             typer.echo(f"No subscription called {name!r}. Known: {', '.join(subscriptions)}", err=True)
             raise typer.Exit(code=1)
@@ -120,7 +109,7 @@ def subs_pay(name: str, amount: Amount = None, on: PaidOn = None) -> None:
             f"Mark {name}, due {cycle.due_date}, as paid: {format_inr(paid)} on {paid_on}?",
             abort=True,
         )
-        mark_paid(cycle, paid, paid_on)
+        pay_cycle(cycle, paid, paid_on)
         following = next_open_cycle(subscriptions[name])
         next_due = following.due_date if following else "none planned"
     typer.echo(f"Saved. Next payment: {next_due}.")
@@ -131,7 +120,7 @@ def subs_calendar(year: Year) -> None:
     """Show the cash needed each month and flag expensive months."""
     today = date.today()
     with SessionLocal.begin() as session:
-        cash = cash_by_month(_synced_subscriptions(session, today), year)
+        cash = cash_by_month(synced_subscriptions(session, today), year)
     total = sum(cash)
     notes = [
         "  cash spike" if paise and paise * 12 >= total * SPIKE_FACTOR else ""
@@ -145,11 +134,11 @@ def subs_accrual(year: Year) -> None:
     """Show the cost of each month, with payments spread over what they cover."""
     today = date.today()
     with SessionLocal.begin() as session:
-        cost = cost_by_month(_synced_subscriptions(session, today), year)
+        cost = cost_by_month(synced_subscriptions(session, today), year)
     _print_year(year, cost, [""] * 12, today)
 
 
-def _synced_subscriptions(session: Session, today: date) -> list[Subscription]:
+def synced_subscriptions(session: Session, today: date) -> list[Subscription]:
     subscriptions = list(session.scalars(select(Subscription)))
     try:
         for subscription in subscriptions:
