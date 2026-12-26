@@ -5,8 +5,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.models import PlanTargetType
-from app.services.planning import load_plan_file
 from app.schemas import PlanFile
+from app.services.planning import load_plan_file
 
 EXAMPLE_FILE = Path(__file__).parent.parent / "plan.example.yaml"
 

@@ -6,10 +6,10 @@ import typer
 
 from app.commands.options import Month
 from app.commands.problems import show_problems
-from app.commands.subs import synced_subscriptions
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.services.closing import MonthSummary, close_month, plan_to_close, summarise_month
+from app.services.subscriptions import synced_subscriptions
 
 
 @show_problems()

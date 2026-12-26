@@ -6,6 +6,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.money import to_rupees
 from app.models import (
     AllocationPlan,
     AllocationPolicy,
@@ -18,7 +19,6 @@ from app.models import (
     PlanStatus,
     PlanTargetType,
 )
-from app.core.money import to_rupees
 from app.schemas import AllocationPlanCreate, AllocationPlanLineCreate, PlanFile
 
 

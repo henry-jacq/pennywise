@@ -6,7 +6,6 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from app.services.billing import sync_cycles
 from app.models import (
     Account,
     CategoryKind,
@@ -16,6 +15,7 @@ from app.models import (
     SubscriptionPrice,
     SubscriptionStatus,
 )
+from app.services.billing import sync_cycles
 from tests.database import DatabaseTestCase
 
 TODAY = date(2030, 1, 15)

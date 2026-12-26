@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.commands.options import PastDate, check_month
 from app.commands.problems import show_problems
-from app.commands.subs import synced_subscriptions
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.core.months import month_of
@@ -21,6 +20,7 @@ from app.models import (
 )
 from app.schemas import TransactionCreate
 from app.services.closing import require_open_month
+from app.services.subscriptions import synced_subscriptions
 from app.services.transactions import (
     build_transaction,
     delete_transaction,

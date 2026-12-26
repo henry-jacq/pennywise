@@ -8,29 +8,18 @@ import typer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.services.alerts import Alert, payment_alerts
-from app.services.billing import (
-    cash_by_month,
-    cost_by_month,
-    next_open_cycle,
-    planned_until,
-    sync_cycles,
-)
-from app.commands.options import PastDate, parse_amount
 from app.commands.problems import show_problems
+from app.commands.subs_change import change_app
 from app.core.db import SessionLocal
-from app.models import CycleStatus, LapseImpact, Subscription, SubscriptionStatus
 from app.core.money import format_inr
-from app.services.closing import require_open_month
-from app.services.lookup import find_by_name
-from app.services.transactions import pay_cycle
+from app.models import CycleStatus, LapseImpact, Subscription
+from app.services.alerts import Alert, payment_alerts
+from app.services.billing import cash_by_month, cost_by_month, planned_until
+from app.services.subscriptions import RUNNING, synced_subscriptions
 
 subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
+subs_app.add_typer(change_app)  # no name, so its commands appear directly under subs
 
-Amount = Annotated[
-    int | None,
-    typer.Option(parser=parse_amount, metavar="RUPEES", help="Default: the expected price."),
-]
 Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
 
 LAPSE_NOTES = {
@@ -79,35 +68,6 @@ def subs_upcoming(
         typer.echo(f"{due_date}  {name:<30} {format_inr(paise):>14}{note}")
     total = sum(paise for _, _, paise in due)
     typer.echo(f"{'Total':<42} {format_inr(total):>14}")
-
-
-@subs_app.command("pay")
-@show_problems()
-def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
-    """Mark the oldest unpaid payment as paid and record the transaction."""
-    today = date.today()
-    paid_on = on.date() if on else today
-    with SessionLocal.begin() as session:
-        require_open_month(session, paid_on)
-        subscriptions = {sub.name: sub for sub in synced_subscriptions(session, today)}
-        if name not in subscriptions:
-            raise ValueError(f"{name!r} not found. Known: {', '.join(subscriptions)}")
-        cycle = next_open_cycle(subscriptions[name])
-        if cycle is None:
-            raise ValueError(f"{name} has no unpaid payments")
-
-        expected = cycle.expected_amount_paise
-        paid = expected if amount is None else amount
-        if paid != expected:
-            typer.echo(f"Note: the expected price is {format_inr(expected)}.")
-        typer.confirm(
-            f"Mark {name}, due {cycle.due_date}, as paid: {format_inr(paid)} on {paid_on}?",
-            abort=True,
-        )
-        pay_cycle(cycle, paid, paid_on)
-        following = next_open_cycle(subscriptions[name])
-        next_due = following.due_date if following else "none planned"
-    typer.echo(f"Saved. Next payment: {next_due}.")
 
 
 @subs_app.command("calendar")
@@ -161,42 +121,10 @@ def subs_alerts() -> None:
     typer.echo("\n".join(lines) or "Nothing needs attention.")
 
 
-@subs_app.command("edit")
-@show_problems()
-def subs_edit(
-    name: str,
-    use: Annotated[
-        int | None, typer.Option(min=1, max=5, help="How much you use it, 5 is most.")
-    ] = None,
-    lapse: Annotated[
-        LapseImpact | None, typer.Option(help="What happens if you miss a payment.")
-    ] = None,
-    remind: Annotated[
-        int | None, typer.Option(min=0, help="Days before the due date to alert you.")
-    ] = None,
-    grace: Annotated[
-        int | None, typer.Option(min=0, help="Days it keeps working after the due date.")
-    ] = None,
-) -> None:
-    """Set the details used by review and alerts."""
-    with SessionLocal.begin() as session:
-        subscription = find_by_name(session, Subscription, name)
-        if use is not None:
-            subscription.utilization = use
-        if lapse is not None:
-            subscription.lapse_impact = lapse
-        if remind is not None:
-            subscription.reminder_days_before = remind
-        if grace is not None:
-            subscription.grace_days = grace
-    typer.echo("Saved.")
-
-
 def _active_subscriptions(session: Session) -> list[Subscription]:
-    active = (SubscriptionStatus.active, SubscriptionStatus.trial)
     query = (
         select(Subscription)
-        .where(Subscription.status.in_(active))
+        .where(Subscription.status.in_(RUNNING))
         .order_by(Subscription.name)
     )
     return list(session.scalars(query))
@@ -216,13 +144,6 @@ def _describe_alert(alert: Alert, today: date) -> str:
         timing += f", {consequence} after {alert.last_safe_day}"
     amount = format_inr(alert.cycle.expected_amount_paise)
     return f"{alert.subscription.name:<30} {amount:>14}  {timing}"
-
-
-def synced_subscriptions(session: Session, today: date) -> list[Subscription]:
-    subscriptions = list(session.scalars(select(Subscription)))
-    for subscription in subscriptions:
-        sync_cycles(subscription, today)
-    return subscriptions
 
 
 def _print_year(year: int, amounts: list[int], notes: list[str], today: date) -> None:

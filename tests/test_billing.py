@@ -2,6 +2,13 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
+from app.models import (
+    BillingIntervalUnit,
+    CycleStatus,
+    Subscription,
+    SubscriptionPrice,
+    SubscriptionStatus,
+)
 from app.services.billing import (
     add_months,
     cash_by_month,
@@ -10,13 +17,6 @@ from app.services.billing import (
     next_open_cycle,
     spread_cost,
     sync_cycles,
-)
-from app.models import (
-    BillingIntervalUnit,
-    CycleStatus,
-    Subscription,
-    SubscriptionPrice,
-    SubscriptionStatus,
 )
 
 TODAY = date(2030, 1, 15)

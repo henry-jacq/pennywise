@@ -5,6 +5,7 @@ from collections.abc import Iterable, Iterator
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
 
+from app.core.money import split_evenly
 from app.models import (
     BillingCycle,
     BillingIntervalUnit,
@@ -12,7 +13,6 @@ from app.models import (
     Subscription,
     SubscriptionStatus,
 )
-from app.core.money import split_evenly
 
 HORIZON_MONTHS = 18
 NOT_CHARGED = {CycleStatus.skipped, CycleStatus.missed, CycleStatus.refunded}
@@ -75,6 +75,25 @@ def mark_paid(cycle: BillingCycle, amount_paise: int, paid_on: date) -> None:
     cycle.paid_on = paid_on
     if paid_on > cycle.due_date:
         _restart_schedule(cycle, paid_on)
+
+
+def open_new_period(subscription: Subscription, start: date) -> None:
+    """Start a new schedule with an unpaid cycle on the given date."""
+    last = subscription.cycles[-1] if subscription.cycles else None
+    if last and start <= last.period_start:
+        raise ValueError(f"the date must be after {last.period_start}")
+    price = _price_on(subscription, start)
+    subscription.anchor_date = start
+    subscription.cycles.append(
+        BillingCycle(
+            cycle_index=last.cycle_index + 1 if last else 1,
+            status=CycleStatus.upcoming,
+            due_date=start,
+            period_start=start,
+            period_end=_add_intervals(subscription, 1) - timedelta(days=1),
+            expected_amount_paise=price,
+        )
+    )
 
 
 def mark_unpaid(cycle: BillingCycle) -> None:

@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added `subs price`, `subs pause`, `subs resume` and `subs cancel`.
 - **2026-12-26:** Added savings goals, `subs review`, `subs alerts` and `subs edit`.
 - **2026-12-26:** Added `close`, `plan save`, `tx list` and `tx delete`.
 - **2026-12-26:** Added `tx add` to record transactions. `subs pay` now records one too.
@@ -57,6 +58,10 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
 | `pennywise subs review` | Yearly cost of each subscription, next to how much you use it |
 | `pennywise subs alerts` | Payments that need attention now, worst consequence first |
+| `pennywise subs price "Magazine" 1300 --from 2027-06-01` | Changes the price of payments due from that date |
+| `pennywise subs pause "Magazine"` | Stops billing for now and skips missed payments |
+| `pennywise subs resume "Magazine"` | Starts again after a pause or cancellation, once paid time runs out |
+| `pennywise subs cancel "Magazine" --on 2027-03-01` | Stops billing from that date and keeps the history |
 | `pennywise subs edit "Magazine" --use 2` | Sets details for review and alerts. Also `--lapse`, `--remind` and `--grace` |
 | `pennywise goal list` | Progress of each goal and when you reach it at your actual pace |
 | `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
