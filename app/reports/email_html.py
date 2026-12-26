@@ -38,7 +38,8 @@ def alert_html(alerts: list[Alert], today: date) -> str:
 
 
 def month_html(month: str, summary: MonthSummary, insights: MonthInsights) -> str:
-    body = f'<p style="margin:0 0 24px;font-size:15px">{escape(headline(insights))}</p>'
+    result = escape(headline(insights.spent, insights.planned))
+    body = f'<p style="margin:0 0 24px;font-size:15px">{result}</p>'
     body += "".join(_section(section) for section in month_sections(summary))
     body += "".join(_muted(note) for note in month_notes(summary))
     body += "".join(_block(block) for block in insight_blocks(insights))

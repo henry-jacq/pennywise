@@ -3,11 +3,17 @@ from datetime import date
 
 from app.models import BillingCycle, Envelope, Goal, LapseImpact, Subscription
 from app.reports.email_html import alert_html, month_html, text_html
-from app.reports.text import alert_report, month_email_text, month_report, next_steps
+from app.reports.text import (
+    alert_report,
+    dashboard_text,
+    month_email_text,
+    month_report,
+    next_steps,
+)
 from app.services.alerts import Alert
 from app.services.closing import CategoryResult, EnvelopeResult, MonthSummary
 from app.services.goals import GoalForecast
-from app.services.insights import CategoryChange, MonthInsights
+from app.services.insights import CategoryChange, Dashboard, MonthInsights
 
 TODAY = date(2030, 1, 15)
 RED = "#b42318"
@@ -198,6 +204,31 @@ class MonthInsightsTest(unittest.TestCase):
             month_html("2030-01", make_summary(), insights),
         ):
             self.assertIn("January 2030 is closed. There is nothing left to do.", report)
+
+
+class DashboardTextTest(unittest.TestCase):
+    def test_everything_is_on_one_screen(self):
+        goal = Goal(name="Laptop", current_amount_paise=25_000, target_amount_paise=100_000)
+        dashboard = Dashboard(
+            month="2030-01",
+            spent=40_000,
+            planned=50_000,
+            alerts=[make_alert(TODAY)],
+            goals=[(goal, GoalForecast(1_000, False, date(2031, 3, 1)))],
+            large_payments=[],
+        )
+        text = dashboard_text(dashboard, TODAY)
+
+        for expected in ("January 2030 so far", "₹100.00 is left", "Total due", "25%"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+        self.assertNotIn("Large payments", text)
+
+    def test_empty_database_says_what_to_do(self):
+        text = dashboard_text(Dashboard("2030-01", None, None, [], [], []), TODAY)
+
+        self.assertIn("pennywise plan save FILE", text)
+        self.assertIn("Nothing needs attention.", text)
 
 
 class OtherTextTest(unittest.TestCase):

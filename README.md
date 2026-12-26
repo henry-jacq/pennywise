@@ -14,6 +14,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-27:** Added `dashboard`, which shows this month so far, payments and goals on one screen.
 - **2026-12-27:** The alert email shows the total due. The summary email adds the result, changes since the month
   before, goal progress, large payments ahead and next steps.
 - **2026-12-27:** `mail summary` also works for a closed month.
@@ -97,6 +98,8 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise subs resume "Magazine"` | Starts again after a pause or cancellation, once paid time runs out |
 | `pennywise subs cancel "Magazine" --on 2027-03-01` | Stops billing from that date and keeps the history |
 | `pennywise subs edit "Magazine" --use 2` | Sets details for review and alerts. Also `--lapse`, `--remind` and `--grace` |
+| `pennywise dashboard` | This month so far, payments that need attention, goal progress and large payments ahead |
+| `pennywise dashboard 2026-11` | The summary email of a finished month, on screen |
 | `pennywise goal list` | Progress of each goal and when you reach it at your actual pace |
 | `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
 | `pennywise db export` | Saves all data to a private file in your home folder |

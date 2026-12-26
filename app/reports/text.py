@@ -6,11 +6,11 @@ from datetime import date
 
 from app.core.money import format_inr
 from app.core.months import month_bounds
-from app.models import Goal, LapseImpact
+from app.models import BillingCycle, Goal, LapseImpact
 from app.services.alerts import Alert
 from app.services.closing import MonthSummary
 from app.services.goals import GoalForecast
-from app.services.insights import MonthInsights
+from app.services.insights import Dashboard, MonthInsights
 
 LAPSE_NOTES = {
     LapseImpact.data_loss: "you lose data",
@@ -87,41 +87,45 @@ def month_report(summary: MonthSummary) -> str:
     return "\n\n".join(blocks).rstrip()
 
 
-def headline(insights: MonthInsights) -> str:
-    spent, planned = format_inr(insights.spent), format_inr(insights.planned)
-    left = insights.planned - insights.spent
+def headline(spent: int, planned: int) -> str:
+    left = planned - spent
     if left < 0:
-        over = format_inr(-left)
-        return f"You spent {spent}, which is {over} more than the {planned} you planned."
-    return f"You spent {spent} of the {planned} you planned, so {format_inr(left)} is left."
+        return (
+            f"You spent {format_inr(spent)}, which is {format_inr(-left)} more than "
+            f"the {format_inr(planned)} you planned."
+        )
+    return (
+        f"You spent {format_inr(spent)} of the {format_inr(planned)} you planned, "
+        f"so {format_inr(left)} is left."
+    )
 
 
 def insight_blocks(insights: MonthInsights) -> list[Block]:
     """Blocks without lines are left out."""
-    blocks = [
-        Block(
-            f"Compared with {month_name(insights.previous_month)}",
-            [(change.name, _describe_change(change.difference)) for change in insights.changes],
-        ),
-        Block(
-            "Goal progress",
-            [
-                (goal.name, f"{goal_percent(goal)}%, {goal_eta(goal, result)}")
-                for goal, result in insights.goals
-            ],
-        ),
-        Block(
-            "Large payments ahead",
-            [
-                (
-                    cycle.subscription.name,
-                    f"{format_inr(cycle.expected_amount_paise)} on {long_date(cycle.due_date)}",
-                )
-                for cycle in insights.large_payments
-            ],
-        ),
-    ]
+    changes = Block(
+        f"Compared with {month_name(insights.previous_month)}",
+        [(change.name, _describe_change(change.difference)) for change in insights.changes],
+    )
+    blocks = [changes, _goal_block(insights.goals), _payment_block(insights.large_payments)]
     return [block for block in blocks if block.lines]
+
+
+def _goal_block(goals: list[tuple[Goal, GoalForecast]]) -> Block:
+    lines = [
+        (goal.name, f"{goal_percent(goal)}%, {goal_eta(goal, result)}") for goal, result in goals
+    ]
+    return Block("Goal progress", lines)
+
+
+def _payment_block(cycles: list[BillingCycle]) -> Block:
+    lines = [
+        (
+            cycle.subscription.name,
+            f"{format_inr(cycle.expected_amount_paise)} on {long_date(cycle.due_date)}",
+        )
+        for cycle in cycles
+    ]
+    return Block("Large payments ahead", lines)
 
 
 def next_steps(insights: MonthInsights) -> NextSteps:
@@ -160,12 +164,32 @@ def next_steps(insights: MonthInsights) -> NextSteps:
 
 
 def month_email_text(summary: MonthSummary, insights: MonthInsights) -> str:
-    blocks = [headline(insights), month_report(summary)]
-    for block in insight_blocks(insights):
-        lines = [f"{name:<30}{details}" for name, details in block.lines]
-        blocks.append("\n".join([block.title, *lines]))
+    blocks = [headline(insights.spent, insights.planned), month_report(summary)]
+    blocks += [_block_text(block) for block in insight_blocks(insights)]
     blocks.append(_steps_text(next_steps(insights)))
     return "\n\n".join(blocks)
+
+
+def dashboard_text(dashboard: Dashboard, today: date) -> str:
+    alerts = alert_report(dashboard.alerts, today) or "Nothing needs attention."
+    blocks = [
+        f"{month_name(dashboard.month)} so far\n{_month_so_far(dashboard)}",
+        f"Payments that need attention\n{alerts}",
+    ]
+    for block in (_goal_block(dashboard.goals), _payment_block(dashboard.large_payments)):
+        if block.lines:
+            blocks.append(_block_text(block))
+    return "\n\n".join(blocks)
+
+
+def _month_so_far(dashboard: Dashboard) -> str:
+    if dashboard.spent is None or dashboard.planned is None:
+        return "There is no saved plan yet. Add one with: pennywise plan save FILE"
+    return headline(dashboard.spent, dashboard.planned)
+
+
+def _block_text(block: Block) -> str:
+    return "\n".join([block.title, *(f"{name:<30}{details}" for name, details in block.lines)])
 
 
 def alert_report(alerts: list[Alert], today: date) -> str:

@@ -19,7 +19,7 @@ from app.services.closing import (
 )
 from app.services.envelopes import spent_since_close
 from app.services.goals import contribute
-from app.services.insights import large_payments, month_insights
+from app.services.insights import build_dashboard, large_payments, month_insights
 from app.services.planning import build_plan, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
 from app.services.transactions import build_transaction, pay_cycle
@@ -204,6 +204,22 @@ class CloseMonthTest(DatabaseTestCase):
         )
 
         self.assertEqual(insights.changes, [])
+
+    def test_dashboard_shows_the_running_month(self):
+        today = date(2030, 1, 20)
+        self.spend("300", category="Household")
+
+        result = build_dashboard(self.session, self.subscriptions, today)
+
+        self.assertEqual((result.month, result.spent), ("2030-01", 30_000 + 19_950))
+        self.assertEqual(result.planned, 930_000)
+        self.assertEqual([goal.name for goal, _ in result.goals], ["Rainy day fund"])
+
+    def test_dashboard_works_without_a_plan(self):
+        result = build_dashboard(self.session, self.subscriptions, date(2030, 2, 10))
+
+        self.assertIsNone(result.spent)
+        self.assertEqual(len(result.goals), 1)
 
     def test_only_payments_for_several_months_are_large(self):
         found = large_payments(self.subscriptions, date(2031, 1, 1), date(2031, 3, 1))

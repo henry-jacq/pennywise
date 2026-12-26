@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.months import month_bounds, month_of
 from app.models import AllocationPlan, BillingCycle, CycleStatus, Goal, PlanStatus, Subscription
+from app.services.alerts import Alert, payment_alerts
 from app.services.billing import add_months
 from app.services.closing import (
     EnvelopeResult,
@@ -47,6 +48,40 @@ class MonthInsights:
     short_envelopes: list[EnvelopeResult]
 
 
+@dataclass
+class Dashboard:
+    """Where things stand today. The amounts are None when the month has no saved plan."""
+
+    month: str
+    spent: int | None
+    planned: int | None
+    alerts: list[Alert]
+    goals: list[tuple[Goal, GoalForecast]]
+    large_payments: list[BillingCycle]
+
+
+def build_dashboard(
+    session: Session, subscriptions: list[Subscription], today: date
+) -> Dashboard:
+    month = month_of(today)
+    result = Dashboard(
+        month=month,
+        spent=None,
+        planned=None,
+        alerts=payment_alerts(subscriptions, today),
+        goals=_goal_progress(session, today),
+        large_payments=large_payments(
+            subscriptions, today, add_months(month_bounds(month)[1], MONTHS_AHEAD)
+        ),
+    )
+    plan = find_plan(session, month)
+    if plan:
+        categories = summarise_month(session, plan, subscriptions).categories
+        result.spent = sum(category.actual for category in categories)
+        result.planned = sum(category.planned for category in categories)
+    return result
+
+
 def month_insights(
     session: Session,
     plan: AllocationPlan,
@@ -56,7 +91,6 @@ def month_insights(
 ) -> MonthInsights:
     start, end = month_bounds(plan.month)
     previous_month = month_of(start - timedelta(days=1))
-    goals = session.scalars(select(Goal).where(Goal.is_active).order_by(Goal.priority, Goal.name))
     return MonthInsights(
         month=plan.month,
         is_closed=plan.status == PlanStatus.closed,
@@ -64,7 +98,7 @@ def month_insights(
         planned=sum(category.planned for category in summary.categories),
         previous_month=previous_month,
         changes=_changes(summary, _actual_by_category(session, previous_month, subscriptions)),
-        goals=[(goal, forecast(goal, today)) for goal in goals],
+        goals=_goal_progress(session, today),
         large_payments=large_payments(subscriptions, end, add_months(end, MONTHS_AHEAD)),
         unpaid_count=len(summary.unpaid),
         short_envelopes=[
@@ -85,6 +119,11 @@ def large_payments(
         if cycle.status == CycleStatus.upcoming and start <= cycle.due_date < end
     ]
     return sorted(cycles, key=lambda cycle: cycle.due_date)
+
+
+def _goal_progress(session: Session, today: date) -> list[tuple[Goal, GoalForecast]]:
+    goals = session.scalars(select(Goal).where(Goal.is_active).order_by(Goal.priority, Goal.name))
+    return [(goal, forecast(goal, today)) for goal in goals]
 
 
 def _actual_by_category(
