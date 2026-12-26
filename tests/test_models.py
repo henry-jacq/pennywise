@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from models import Goal, Subscription, SubscriptionPrice
+from app.models import Goal, Subscription, SubscriptionPrice
 
 START = date(2030, 1, 1)
 

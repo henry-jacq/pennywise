@@ -23,7 +23,7 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .base import Base, TimestampMixin, enum_col, fk
 
-from models.enums import (
+from .enums import (
     BillingIntervalUnit, CycleStatus, PriceChangeReason, 
     PaymentMode, LapseImpact, SubscriptionStatus
 )

@@ -10,11 +10,11 @@ requires-python = ">=3.14"
 dynamic = ["dependencies"]
 
 [project.scripts]
-pennywise = "main:app"
+pennywise = "main:cli"
 
 [tool.setuptools]
-py-modules = ["billing", "config", "db", "main", "money", "planning", "schemas", "seed"]
-packages = ["models"]
+py-modules = ["main"]
+packages = ["app", "app.commands", "app.models"]
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }

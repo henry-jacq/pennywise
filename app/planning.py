@@ -6,7 +6,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models import (
+from app.models import (
     AllocationPolicy,
     Envelope,
     ExpenseCategory,
@@ -15,8 +15,8 @@ from models import (
     IncomeSource,
     PlanTargetType,
 )
-from money import to_rupees
-from schemas import AllocationPlanCreate, AllocationPlanLineCreate, PlanFile
+from app.money import to_rupees
+from app.schemas import AllocationPlanCreate, AllocationPlanLineCreate, PlanFile
 
 
 def load_plan_file(path: Path) -> PlanFile:

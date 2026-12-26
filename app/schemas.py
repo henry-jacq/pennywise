@@ -9,8 +9,8 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
-from models.base import MONTH_REGEX
-from models.enums import (
+from app.models.base import MONTH_REGEX
+from app.models.enums import (
     AccountType,
     AllocationPolicy,
     BillingIntervalUnit,
@@ -23,7 +23,7 @@ from models.enums import (
     PlanTargetType,
     SubscriptionStatus,
 )
-from money import format_inr, to_paise
+from app.money import format_inr, to_paise
 
 Paise = Annotated[int, BeforeValidator(to_paise)]
 NonNegativePaise = Annotated[Paise, Field(ge=0)]

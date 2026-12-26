@@ -8,14 +8,14 @@ from typer.testing import CliRunner
 # Set before importing main, so these tests can never reach a real database.
 os.environ["DATABASE_URL"] = "postgresql+psycopg://nobody@127.0.0.1:1/unused"
 
-from main import app
+from main import cli
 
 
 def seed_with(text: str):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "seed.toml"
         path.write_text(text, encoding="utf-8")
-        return CliRunner().invoke(app, ["db", "seed", str(path)])
+        return CliRunner().invoke(cli, ["db", "seed", str(path)])
 
 
 class SeedCommandTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class SeedCommandTest(unittest.TestCase):
         self.assertIn("file: Value error, duplicate name", result.output)
 
     def test_missing_file_is_reported(self):
-        result = CliRunner().invoke(app, ["db", "seed", "no_such_file.toml"])
+        result = CliRunner().invoke(cli, ["db", "seed", "no_such_file.toml"])
 
         self.assertEqual(result.exit_code, 2)
 
@@ -54,7 +54,7 @@ class PayCommandTest(unittest.TestCase):
         ]
         for options, message in cases:
             with self.subTest(options=options):
-                result = CliRunner().invoke(app, ["subs", "pay", "Magazine", *options])
+                result = CliRunner().invoke(cli, ["subs", "pay", "Magazine", *options])
                 self.assertEqual(result.exit_code, 2)
                 self.assertIn(message, result.output)
 

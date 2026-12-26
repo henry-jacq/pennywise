@@ -7,7 +7,7 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from models import (
+from app.models import (
     Account,
     Envelope,
     ExpenseCategory,
@@ -17,7 +17,7 @@ from models import (
     Subscription,
     SubscriptionPrice,
 )
-from schemas import (
+from app.schemas import (
     AccountCreate,
     EnvelopeCreate,
     ExpenseCategoryCreate,

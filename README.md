@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Moved the code into `app/`, with commands in `app/commands/`.
 - **2026-12-26:** Added `plan validate` to check a monthly plan.
 - **2026-12-26:** Added `subs pay` to mark payments as paid.
 - **2026-12-26:** Added the `subs upcoming`, `subs calendar` and `subs accrual` commands.
@@ -59,6 +60,13 @@ payment keeps them as they were.
 The `subs` commands, except `subs list`, also plan payments 18 months ahead and save that plan.
 
 ## Development
+
+| Path | Holds |
+|---|---|
+| `main.py` | Entry point; connects the command groups |
+| `app/commands/` | One file per command group: input, output and nothing else |
+| `app/` | The logic: billing, planning, seeding, money, database |
+| `app/models/` | Database tables |
 
 Run the tests with `python -m unittest`. The database tests are skipped unless `TEST_DATABASE_URL`
 points to an empty, disposable database.

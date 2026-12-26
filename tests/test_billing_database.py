@@ -9,8 +9,8 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema
 
-from billing import sync_cycles
-from models import (
+from app.billing import sync_cycles
+from app.models import (
     SCHEMA,
     Account,
     Base,

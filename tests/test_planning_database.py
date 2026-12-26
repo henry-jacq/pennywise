@@ -8,9 +8,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema
 
-from models import SCHEMA, Base
-from planning import build_plan, load_plan_file
-from seed import load_seed_file, seed
+from app.models import SCHEMA, Base
+from app.planning import build_plan, load_plan_file
+from app.seed import load_seed_file, seed
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 ROOT = Path(__file__).parent.parent

@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from billing import (
+from app.billing import (
     add_months,
     cash_by_month,
     cost_by_month,
@@ -11,7 +11,7 @@ from billing import (
     spread_cost,
     sync_cycles,
 )
-from models import (
+from app.models import (
     BillingIntervalUnit,
     CycleStatus,
     Subscription,
