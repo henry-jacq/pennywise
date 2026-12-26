@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added `close`, `plan save`, `tx list` and `tx delete`.
 - **2026-12-26:** Added `tx add` to record transactions. `subs pay` now records one too.
 - **2026-12-26:** Moved the code into `app/`, with commands in `app/commands/`.
 - **2026-12-26:** Added `plan validate` to check a monthly plan.
@@ -54,12 +55,19 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
 | `pennywise tx add 250 --category Household` | Records spending. Use `--envelope`, `--income` or `--to` instead for other movements |
+| `pennywise tx list 2027-01` | Transactions of a month, with their numbers |
+| `pennywise tx delete 12` | Deletes a transaction. A subscription payment it settled becomes unpaid again |
 | `pennywise plan validate plan.example.yaml` | Checks that a plan uses exactly the month's income, or shows the gap |
+| `pennywise plan save plan.example.yaml` | Checks a plan and stores it for its month |
+| `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
 
 A late payment starts a new period on the day you paid, so later due dates move with it. An early
 payment keeps them as they were.
 
 If spending may be a subscription payment, `tx add` asks before linking the two.
+
+In a close, subscriptions count at their monthly cost, not when the lump payment was made. A closed
+month cannot be changed or reopened.
 
 The `subs` commands, except `subs list`, also plan payments 18 months ahead and save that plan.
 
@@ -69,7 +77,7 @@ The `subs` commands, except `subs list`, also plan payments 18 months ahead and 
 |---|---|
 | `main.py` | Entry point; connects the command groups |
 | `app/commands/` | One file per command group: input, output and nothing else |
-| `app/services/` | The logic: billing, planning, seeding, transactions |
+| `app/services/` | The logic: billing, planning, seeding, transactions, closing |
 | `app/core/` | What everything else builds on: config, database, money |
 | `app/schemas.py` | Checks for seed and plan files |
 | `app/models/` | Database tables |

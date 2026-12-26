@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.months import month_bounds
 from app.models import (
     Account,
     BillingCycle,
@@ -18,7 +19,7 @@ from app.models import (
     TxnDirection,
 )
 from app.schemas import TransactionCreate
-from app.services.billing import mark_paid, next_open_cycle
+from app.services.billing import mark_paid, mark_unpaid, next_open_cycle
 
 # How many days before its due date a payment is still recognised.
 EARLY_DAYS = 10
@@ -92,6 +93,25 @@ def pay_cycle(cycle: BillingCycle, amount_paise: int, paid_on: date) -> None:
         category_id=cycle.subscription.category_id,
     )
     settle_cycle(cycle, transaction)
+
+
+def transactions_in(session: Session, month: str) -> list[Transaction]:
+    start, end = month_bounds(month)
+    query = (
+        select(Transaction)
+        .where(Transaction.txn_date >= start, Transaction.txn_date < end)
+        .order_by(Transaction.txn_date, Transaction.id)
+    )
+    return list(session.scalars(query))
+
+
+def delete_transaction(session: Session, transaction: Transaction) -> None:
+    """Remove a transaction. The subscription payment it settled becomes unpaid again."""
+    cycle = transaction.billing_cycle
+    if cycle:
+        mark_unpaid(cycle)
+        cycle.transaction = None
+    session.delete(transaction)
 
 
 def _is_unrecorded(cycle: BillingCycle, transaction: Transaction) -> bool:

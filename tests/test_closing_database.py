@@ -1,0 +1,153 @@
+"""Runs the monthly close against Postgres."""
+
+import unittest
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy import select
+
+from app.models import Accrual, AllocationPlan, Envelope, PlanStatus, Subscription
+from app.schemas import TransactionCreate
+from app.services.billing import next_open_cycle, sync_cycles
+from app.services.closing import (
+    MonthSummary,
+    close_month,
+    plan_to_close,
+    require_open_month,
+    summarise_month,
+)
+from app.services.planning import build_plan, load_plan_file, save_plan
+from app.services.seed import load_seed_file, seed
+from app.services.transactions import build_transaction, pay_cycle
+from tests.database import DatabaseTestCase
+
+ROOT = Path(__file__).parent.parent
+MONTH = "2030-01"
+MONTH_START = date(2030, 1, 1)
+AFTER = date(2030, 2, 1)
+
+
+class CloseMonthTest(DatabaseTestCase):
+    """The example data starts its subscriptions on 1 January, here moved to 2030."""
+
+    def setUp(self):
+        super().setUp()
+        seed_data = load_seed_file(ROOT / "seed.example.toml")
+        for item in seed_data.subscriptions:
+            item.anchor_date = MONTH_START
+        seed(self.session, seed_data)
+        self.subscriptions = list(self.session.scalars(select(Subscription)))
+        self.sync(AFTER)
+        self.plan_file = load_plan_file(ROOT / "plan.example.yaml")
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+
+    def sync(self, today: date) -> None:
+        for subscription in self.subscriptions:
+            sync_cycles(subscription, today)
+
+    def add(self, amount: str, day: date = date(2030, 1, 15), **names: str) -> None:
+        entry = TransactionCreate(amount=amount, date=day, **names)
+        self.session.add(build_transaction(self.session, entry))
+
+    def spend(self, amount: str, day: date = date(2030, 1, 15), **names: str) -> None:
+        self.add(amount, day, account="Example Bank", **names)
+
+    def summarise(self) -> tuple[AllocationPlan, MonthSummary]:
+        plan = plan_to_close(self.session, MONTH, AFTER)
+        return plan, summarise_month(self.session, plan, self.subscriptions)
+
+    def test_subscriptions_count_at_their_monthly_cost(self):
+        self.spend("250", category="Household")
+        self.spend("50", category="Entertainment")
+
+        _, summary = self.summarise()
+        actual = {result.name: result.actual for result in summary.categories}
+        # Entertainment: 50 spent + 99.50 music + 100 for one month of the 1200 yearly magazine.
+        self.assertEqual(actual, {"Household": 25_000, "Entertainment": 24_950})
+
+    def test_only_this_month_counts(self):
+        self.spend("1", day=date(2029, 12, 31), category="Household")
+        self.spend("2", day=date(2030, 1, 31), category="Household")
+        self.spend("4", day=AFTER, category="Household")
+
+        _, summary = self.summarise()
+        household = next(r for r in summary.categories if r.name == "Household")
+        self.assertEqual(household.actual, 200)
+
+    def test_flexible_income_is_kept_apart(self):
+        self.add("10000", income="Example salary")
+        self.add("700", income="Example side income")
+
+        _, summary = self.summarise()
+        self.assertEqual(summary.income_received, 1_000_000)
+        self.assertEqual(summary.flexible_received, 70_000)
+
+    def test_unpaid_payment_is_reported_and_costs_nothing(self):
+        for subscription in self.subscriptions:
+            subscription.anchor_date = date(2029, 12, 1)
+            subscription.prices[0].effective_from = date(2029, 12, 1)
+            subscription.cycles.clear()
+        self.session.flush()
+        self.sync(AFTER)
+
+        _, summary = self.summarise()
+        self.assertEqual(
+            [(c.subscription.name, c.due_date) for c in summary.unpaid],
+            [("Music streaming", MONTH_START)],
+        )
+        self.assertEqual([accrual.amount_paise for accrual in summary.accruals], [10_000])
+
+    def test_closing_updates_the_envelope_and_locks_the_month(self):
+        self.spend("150", envelope="Repairs")
+        plan, summary = self.summarise()
+        close_month(self.session, plan, summary)
+        self.session.flush()
+
+        envelope = self.session.scalars(select(Envelope)).one()
+        self.assertEqual(envelope.current_balance_paise, 20_000 - 15_000)
+        self.assertEqual(plan.status, PlanStatus.closed)
+        accruals = self.session.scalars(select(Accrual)).all()
+        self.assertEqual(sorted(a.amount_paise for a in accruals), [9_950, 10_000])
+
+        for change in (
+            lambda: plan_to_close(self.session, MONTH, AFTER),
+            lambda: require_open_month(self.session, date(2030, 1, 31)),
+            lambda: save_plan(self.session, build_plan(self.session, self.plan_file)),
+        ):
+            with self.assertRaisesRegex(ValueError, "2030-01 is closed"):
+                change()
+        require_open_month(self.session, AFTER)
+
+    def test_overspent_envelope_stops_the_close(self):
+        self.spend("250", envelope="Repairs")
+        plan, summary = self.summarise()
+
+        with self.assertRaisesRegex(ValueError, "'Repairs' is short by ₹50.00"):
+            close_month(self.session, plan, summary)
+        self.assertEqual(plan.status, PlanStatus.active)
+
+    def test_month_must_be_over_and_planned(self):
+        with self.assertRaisesRegex(ValueError, "not over yet"):
+            plan_to_close(self.session, MONTH, date(2030, 1, 31))
+        with self.assertRaisesRegex(ValueError, "no saved plan"):
+            plan_to_close(self.session, "2029-12", AFTER)
+
+    def test_saving_a_plan_again_replaces_it(self):
+        self.plan_file.lines[0].amount -= 100
+        self.plan_file.lines[1].amount += 100
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+
+        plan = self.session.scalars(select(AllocationPlan)).one()
+        self.assertEqual(sorted(line.amount_paise for line in plan.lines)[-1], 649_900)
+
+    def test_next_months_payment_made_early_costs_nothing_yet(self):
+        music = next(s for s in self.subscriptions if s.name == "Music streaming")
+        pay_cycle(next_open_cycle(music), 9_950, date(2030, 1, 30))
+        self.session.flush()
+
+        _, summary = self.summarise()
+        self.assertEqual(sum(a.amount_paise for a in summary.accruals), 9_950 + 10_000)
+
+
+if __name__ == "__main__":
+    unittest.main()

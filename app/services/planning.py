@@ -7,12 +7,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    AllocationPlan,
     AllocationPolicy,
     Envelope,
     ExpenseCategory,
     Goal,
     IncomeCadence,
     IncomeSource,
+    PlanLine,
+    PlanStatus,
     PlanTargetType,
 )
 from app.core.money import to_rupees
@@ -42,6 +45,33 @@ def build_plan(session: Session, plan_file: PlanFile) -> AllocationPlanCreate:
         month=plan_file.month,
         allocatable_income=to_rupees(allocatable_income_paise(session)),
         lines=lines,
+    )
+
+
+def save_plan(session: Session, plan: AllocationPlanCreate) -> None:
+    """Store the plan for its month, replacing an earlier version unless it is closed."""
+    existing = session.scalars(
+        select(AllocationPlan).where(AllocationPlan.month == plan.month)
+    ).one_or_none()
+    if existing and existing.status == PlanStatus.closed:
+        raise ValueError(f"{plan.month} is closed")
+    if existing:
+        session.delete(existing)
+        session.flush()  # the month is unique, so the old plan must go first
+    session.add(
+        AllocationPlan(
+            month=plan.month,
+            allocatable_income_paise=plan.allocatable_income,
+            status=PlanStatus.active,
+            lines=[
+                PlanLine(
+                    target_type=line.target_type,
+                    target_id=line.target_id,
+                    amount_paise=line.amount,
+                )
+                for line in plan.lines
+            ],
+        )
     )
 
 

@@ -19,6 +19,7 @@ from app.commands.options import PastDate
 from app.core.db import SessionLocal
 from app.models import CycleStatus, Subscription, SubscriptionStatus
 from app.core.money import format_inr, to_paise
+from app.services.closing import require_open_month
 from app.services.transactions import pay_cycle
 
 subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
@@ -92,6 +93,11 @@ def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
     today = date.today()
     paid_on = on.date() if on else today
     with SessionLocal.begin() as session:
+        try:
+            require_open_month(session, paid_on)
+        except ValueError as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(code=1)
         subscriptions = {sub.name: sub for sub in synced_subscriptions(session, today)}
         if name not in subscriptions:
             typer.echo(f"No subscription called {name!r}. Known: {', '.join(subscriptions)}", err=True)

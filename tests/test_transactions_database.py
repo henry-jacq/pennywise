@@ -10,7 +10,14 @@ from app.models import Account, CycleStatus, Subscription, Transaction, TxnDirec
 from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
 from app.services.seed import load_seed_file, seed
-from app.services.transactions import build_transaction, likely_payments, pay_cycle, settle_cycle
+from app.services.transactions import (
+    build_transaction,
+    delete_transaction,
+    likely_payments,
+    pay_cycle,
+    settle_cycle,
+    transactions_in,
+)
 from tests.database import DatabaseTestCase
 
 EXAMPLE_FILE = Path(__file__).parent.parent / "seed.example.toml"
@@ -110,6 +117,33 @@ class TransactionDatabaseTest(DatabaseTestCase):
         self.session.flush()
 
         self.assertEqual(cycle.status, CycleStatus.paid)
+        self.assertEqual(self.session.scalars(select(Transaction)).all(), [])
+
+    def test_month_list_is_in_date_order(self):
+        for day in (date(2026, 1, 20), date(2026, 1, 5), date(2025, 12, 31)):
+            self.save(self.build(day=day, category="Household", account="Example Bank"))
+
+        days = [transaction.txn_date for transaction in transactions_in(self.session, "2026-01")]
+        self.assertEqual(days, [date(2026, 1, 5), date(2026, 1, 20)])
+
+    def test_deleting_a_late_payment_restores_the_schedule(self):
+        def schedule() -> list[tuple[date, date, date]]:
+            return [(c.due_date, c.period_start, c.period_end) for c in self.music.cycles]
+
+        before = schedule()
+        cycle = next_open_cycle(self.music)
+        pay_cycle(cycle, 9_950, date(2026, 2, 6))
+        self.session.flush()
+        self.assertNotEqual(schedule(), before)
+
+        delete_transaction(self.session, cycle.transaction)
+        self.session.flush()
+        self.session.expire_all()
+
+        self.assertEqual(schedule(), before)
+        self.assertEqual(cycle.status, CycleStatus.upcoming)
+        self.assertIsNone(cycle.transaction_id)
+        self.assertIsNone(cycle.actual_amount_paise)
         self.assertEqual(self.session.scalars(select(Transaction)).all(), [])
 
 

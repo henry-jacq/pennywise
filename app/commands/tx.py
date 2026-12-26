@@ -7,18 +7,33 @@ import typer
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.commands.options import PastDate
+from app.commands.options import PastDate, check_month
 from app.commands.problems import print_problems
 from app.commands.subs import synced_subscriptions
 from app.core.db import SessionLocal
 from app.core.money import format_inr
-from app.models import BillingCycle, CycleStatus, Transaction
+from app.core.months import month_of
+from app.models import (
+    BillingCycle,
+    CycleStatus,
+    ExpenseCategory,
+    Transaction,
+    TxnDirection,
+)
 from app.schemas import TransactionCreate
-from app.services.transactions import build_transaction, likely_payments, settle_cycle
+from app.services.closing import require_open_month
+from app.services.transactions import (
+    build_transaction,
+    delete_transaction,
+    likely_payments,
+    settle_cycle,
+    transactions_in,
+)
 
 tx_app = typer.Typer(no_args_is_help=True, help="Record money in, out and between accounts.")
 
 Text = str | None
+SIGNS = {TxnDirection.inflow: "+", TxnDirection.outflow: "-", TxnDirection.transfer: ""}
 
 
 @tx_app.command("add")
@@ -47,6 +62,7 @@ def tx_add(
             note=note,
         )
         with SessionLocal.begin() as session:
+            require_open_month(session, entry.date)
             transaction = build_transaction(session, entry)
             cycle = _ask_for_payment(session, transaction) if entry.category else None
             if cycle:
@@ -59,6 +75,62 @@ def tx_add(
         typer.echo(str(error), err=True)
         raise typer.Exit(code=1)
     typer.echo(f"Saved {format_inr(entry.amount)} on {entry.date}.")
+
+
+@tx_app.command("list")
+def tx_list(
+    month: Annotated[
+        Text, typer.Argument(callback=check_month, help="Month. Default: this month.")
+    ] = None,
+) -> None:
+    """Show a month's transactions with the number used to delete them."""
+    with SessionLocal() as session:
+        for transaction in transactions_in(session, month or month_of(date.today())):
+            typer.echo(_describe(session, transaction))
+
+
+@tx_app.command("delete")
+def tx_delete(number: Annotated[int, typer.Argument(help="Number shown by tx list.")]) -> None:
+    """Delete one transaction. A subscription payment becomes unpaid again."""
+    with SessionLocal.begin() as session:
+        transaction = session.get(Transaction, number)
+        if transaction is None:
+            typer.echo(f"No transaction {number}.", err=True)
+            raise typer.Exit(code=1)
+        try:
+            require_open_month(session, transaction.txn_date)
+        except ValueError as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(code=1)
+
+        typer.echo(_describe(session, transaction))
+        cycle = transaction.billing_cycle
+        if cycle:
+            typer.echo(f"{cycle.subscription.name}, due {cycle.due_date}, becomes unpaid again.")
+        typer.confirm("Delete it?", abort=True)
+        delete_transaction(session, transaction)
+    typer.echo("Deleted.")
+
+
+def _describe(session: Session, transaction: Transaction) -> str:
+    amount = SIGNS[transaction.direction] + format_inr(transaction.amount_paise)
+    note = f"  {transaction.description}" if transaction.description else ""
+    return (
+        f"{transaction.id:>5}  {transaction.txn_date}  {amount:>15}"
+        f"  {_target_name(session, transaction)}  [{transaction.account.name}]{note}"
+    )
+
+
+def _target_name(session: Session, transaction: Transaction) -> str:
+    if transaction.income_source:
+        return transaction.income_source.name
+    if transaction.counter_account:
+        return f"to {transaction.counter_account.name}"
+    if transaction.envelope:
+        return f"{transaction.envelope.name} (envelope)"
+    if transaction.subscription:
+        return transaction.subscription.name
+    return session.get_one(ExpenseCategory, transaction.category_id).name
 
 
 def _ask_for_payment(session: Session, transaction: Transaction) -> BillingCycle | None:

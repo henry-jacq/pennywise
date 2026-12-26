@@ -74,5 +74,14 @@ class TransactionCommandTest(unittest.TestCase):
                 self.assertIn(message, result.output)
 
 
+class MonthArgumentTest(unittest.TestCase):
+    def test_bad_month_is_rejected(self):
+        for arguments in (["close", "2030-13"], ["tx", "list", "January"]):
+            with self.subTest(arguments=arguments):
+                result = CliRunner().invoke(cli, arguments)
+                self.assertEqual(result.exit_code, 2)
+                self.assertIn("YYYY-MM", result.output)
+
+
 if __name__ == "__main__":
     unittest.main()

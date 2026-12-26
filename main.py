@@ -2,6 +2,7 @@
 
 import typer
 
+from app.commands.close import close
 from app.commands.db import db_app
 from app.commands.plan import plan_app
 from app.commands.subs import subs_app
@@ -12,6 +13,7 @@ cli.add_typer(db_app, name="db")
 cli.add_typer(subs_app, name="subs")
 cli.add_typer(plan_app, name="plan")
 cli.add_typer(tx_app, name="tx")
+cli.command("close")(close)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,14 @@ def mark_paid(cycle: BillingCycle, amount_paise: int, paid_on: date) -> None:
         _restart_schedule(cycle, paid_on)
 
 
+def mark_unpaid(cycle: BillingCycle) -> None:
+    cycle.status = CycleStatus.upcoming
+    cycle.actual_amount_paise = None
+    cycle.paid_on = None
+    if cycle.period_start != cycle.due_date:  # it was paid late, which moved the schedule
+        _restart_schedule(cycle, cycle.due_date)
+
+
 def spread_cost(amount_paise: int, coverage_months: Decimal) -> list[int]:
     """Split a payment over the months it covers. A part month comes last and costs less."""
     months = int(coverage_months.to_integral_value(rounding=ROUND_CEILING))
@@ -84,6 +92,13 @@ def spread_cost(amount_paise: int, coverage_months: Decimal) -> list[int]:
         return split_evenly(amount_paise, months)
     full_month = int(amount_paise // coverage_months)
     return [full_month] * (months - 1) + [amount_paise - full_month * (months - 1)]
+
+
+def monthly_shares(cycle: BillingCycle) -> list[tuple[date, int]]:
+    """The first day of each month a payment covers, with that month's share of the cost."""
+    first_day = cycle.period_start.replace(day=1)
+    shares = spread_cost(_amount(cycle), cycle.subscription.coverage_months)
+    return [(add_months(first_day, offset), share) for offset, share in enumerate(shares)]
 
 
 def cash_by_month(subscriptions: Iterable[Subscription], year: int) -> list[int]:
@@ -102,12 +117,9 @@ def cost_by_month(subscriptions: Iterable[Subscription], year: int) -> list[int]
     totals = [0] * 12
     for subscription in subscriptions:
         for cycle in _charged_cycles(subscription):
-            first_day = cycle.period_start.replace(day=1)
-            shares = spread_cost(_amount(cycle), subscription.coverage_months)
-            for offset, share in enumerate(shares):
-                month = add_months(first_day, offset)
-                if month.year == year:
-                    totals[month.month - 1] += share
+            for first_day, share in monthly_shares(cycle):
+                if first_day.year == year:
+                    totals[first_day.month - 1] += share
     return totals
 
 
@@ -121,16 +133,16 @@ def _billing_end(subscription: Subscription, today: date) -> date:
     return horizon
 
 
-def _restart_schedule(paid_cycle: BillingCycle, paid_on: date) -> None:
-    """Start the paid period on the payment date and move the unpaid cycles after it."""
-    subscription = paid_cycle.subscription
-    later = [c for c in subscription.cycles if c.cycle_index > paid_cycle.cycle_index]
+def _restart_schedule(first: BillingCycle, start: date) -> None:
+    """Start this cycle's period on the given date and move the unpaid cycles after it."""
+    subscription = first.subscription
+    later = [c for c in subscription.cycles if c.cycle_index > first.cycle_index]
     if any(cycle.status != CycleStatus.upcoming for cycle in later):
         return  # a newer cycle is already settled, so the schedule has moved on
 
-    subscription.anchor_date = paid_on
-    paid_cycle.period_start = paid_on
-    paid_cycle.period_end = _add_intervals(subscription, 1) - timedelta(days=1)
+    subscription.anchor_date = start
+    first.period_start = start
+    first.period_end = _add_intervals(subscription, 1) - timedelta(days=1)
     for step, cycle in enumerate(later, start=1):
         cycle.due_date = _add_intervals(subscription, step)
         cycle.period_start = cycle.due_date
