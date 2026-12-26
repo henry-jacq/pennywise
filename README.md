@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added `mail` to email alerts and summaries, with timers to send them.
 - **2026-12-26:** Added `subs price`, `subs pause`, `subs resume` and `subs cancel`.
 - **2026-12-26:** Added savings goals, `subs review`, `subs alerts` and `subs edit`.
 - **2026-12-26:** Added `close`, `plan save`, `tx list` and `tx delete`.
@@ -70,6 +71,9 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise tx delete 12` | Deletes a transaction. A subscription payment it settled becomes unpaid again |
 | `pennywise plan validate plan.example.yaml` | Checks that a plan uses exactly the month's income, or shows the gap |
 | `pennywise plan save plan.example.yaml` | Checks a plan and stores it for its month |
+| `pennywise mail alerts` | Emails what `subs alerts` shows. Sends nothing when nothing is due |
+| `pennywise mail summary` | Emails last month next to its saved plan. Works until you close that month |
+| `pennywise mail send "Goals"` | Emails any text piped in, such as `pennywise goal list \| pennywise mail send "Goals"` |
 | `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
 
 A late payment starts a new period on the day you paid, so later due dates move with it. An early
@@ -83,6 +87,47 @@ month cannot be changed or reopened.
 `goal add` only tracks the goal. If the money moves to another account, record that with `tx add --to`.
 
 `subs upcoming`, `pay`, `calendar`, `accrual` and `alerts` also plan payments 18 months ahead and save that plan.
+So do `mail alerts` and `mail summary`.
+
+## Email
+
+1. Add your mail account to `.env`:
+
+   ```
+   MAIL_USER=you@example.com
+   MAIL_PASSWORD=your-app-password
+   MAIL_TO=you@example.com, someone@example.org
+   ```
+
+   For Gmail, turn on 2-Step Verification, create an app password at
+   <https://myaccount.google.com/apppasswords> and enter it without spaces.
+
+   `MAIL_USER` is the account that sends. `MAIL_TO` is who receives: one or more addresses, at any
+   provider. Without it, emails go to `MAIL_USER`.
+
+   To send from another provider, set `MAIL_HOST` to a server
+   that accepts SSL on port 465.
+
+2. Send a test:
+
+   ```bash
+   echo "It works" | pennywise mail send "Test"
+   ```
+
+3. To send alerts every morning at 9 and the summary on the 1st, install the timers (Linux with systemd):
+
+   ```bash
+   mkdir -p ~/.local/bin ~/.config/systemd/user
+   ln -s "$PWD/.venv/bin/pennywise" ~/.local/bin/pennywise
+   cp systemd/* ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now pennywise-alerts.timer pennywise-summary.timer
+   ```
+
+An unpaid payment is emailed every day until you pay it. If the computer was off, the email is sent
+the next time you log in. To see why one was not sent, run `journalctl --user -u "pennywise-mail@*"`.
+
+The emails contain your real figures, so send them only to people you trust.
 
 ## Development
 
@@ -91,7 +136,8 @@ month cannot be changed or reopened.
 | `main.py` | Entry point; connects the command groups |
 | `app/commands/` | One file per command group: input, output and nothing else |
 | `app/services/` | The logic: billing, planning, seeding, transactions, closing, goals, alerts |
-| `app/core/` | What everything else builds on: config, database, money |
+| `app/core/` | What everything else builds on: config, database, money, email |
+| `systemd/` | Timers that send the emails |
 | `app/schemas.py` | Checks for seed and plan files |
 | `app/models/` | Database tables |
 

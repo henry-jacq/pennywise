@@ -1,0 +1,10 @@
+[Unit]
+Description=Email the Pennywise summary of last month
+
+[Timer]
+OnCalendar=*-*-01 09:00
+Persistent=true
+Unit=pennywise-mail@summary.service
+
+[Install]
+WantedBy=timers.target

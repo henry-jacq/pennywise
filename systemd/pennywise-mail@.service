@@ -1,0 +1,12 @@
+[Unit]
+Description=Pennywise email: %i
+# Stop retrying after five attempts, for example when the password is wrong.
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/pennywise mail %i
+# The network or database may not be ready right after login.
+Restart=on-failure
+RestartSec=5min

@@ -1,4 +1,5 @@
 import os, inspect
+from dataclasses import dataclass, field
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -33,3 +34,24 @@ def validate_config() -> dict:
 
 # Automatically validate when config.py is imported
 settings = validate_config()
+
+
+@dataclass
+class MailSettings:
+    host: str
+    user: str
+    password: str = field(repr=False)
+    to: str
+
+
+def mail_settings() -> MailSettings:
+    """Read only when an email is sent, so everything else works without them."""
+    user, password = os.getenv("MAIL_USER"), os.getenv("MAIL_PASSWORD")
+    if not user or not password:
+        raise ValueError("Set MAIL_USER and MAIL_PASSWORD in .env to send email")
+    return MailSettings(
+        host=os.getenv("MAIL_HOST") or "smtp.gmail.com",
+        user=user,
+        password=password,
+        to=os.getenv("MAIL_TO") or user,
+    )

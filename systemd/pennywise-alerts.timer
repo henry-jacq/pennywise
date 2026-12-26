@@ -1,0 +1,10 @@
+[Unit]
+Description=Email Pennywise payment alerts every morning
+
+[Timer]
+OnCalendar=*-*-* 09:00
+Persistent=true
+Unit=pennywise-mail@alerts.service
+
+[Install]
+WantedBy=timers.target
