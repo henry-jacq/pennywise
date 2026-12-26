@@ -10,6 +10,7 @@ from app.models import Account, CycleStatus, Subscription, Transaction, TxnDirec
 from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
 from app.services.seed import load_seed_file, seed
+from app.services.subscriptions import synced_subscription
 from app.services.transactions import (
     build_transaction,
     delete_transaction,
@@ -145,6 +146,17 @@ class TransactionDatabaseTest(DatabaseTestCase):
         self.assertIsNone(cycle.transaction_id)
         self.assertIsNone(cycle.actual_amount_paise)
         self.assertEqual(self.session.scalars(select(Transaction)).all(), [])
+
+
+class FirstPaymentTest(DatabaseTestCase):
+    def test_payment_is_linked_before_its_cycle_is_saved(self):
+        seed(self.session, load_seed_file(EXAMPLE_FILE))
+        music = synced_subscription(self.session, "Music streaming", date(2026, 2, 1))
+        pay_cycle(next_open_cycle(music), 9_950, date(2026, 2, 1))
+        self.session.flush()
+
+        payment = self.session.scalars(select(Transaction)).one()
+        self.assertEqual(payment.subscription_id, music.id)
 
 
 if __name__ == "__main__":

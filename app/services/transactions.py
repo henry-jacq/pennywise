@@ -77,7 +77,7 @@ def settle_cycle(cycle: BillingCycle, transaction: Transaction) -> None:
     """Link the transaction to the cycle, marking the cycle paid if it was still open."""
     if cycle.status == CycleStatus.upcoming:
         mark_paid(cycle, transaction.amount_paise, transaction.txn_date)
-    transaction.subscription_id = cycle.subscription_id
+    transaction.subscription_id = cycle.subscription.id  # a new cycle has no subscription_id yet
     cycle.transaction = transaction
 
 
