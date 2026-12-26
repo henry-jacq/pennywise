@@ -164,6 +164,20 @@ class SyncCyclesTest(unittest.TestCase):
 
         self.assertEqual(due_dates(subscription), [date(2030, 1, 10)])
 
+    def test_loaded_as_stopped_owes_nothing(self):
+        stopped = (
+            SubscriptionStatus.paused,
+            SubscriptionStatus.lapsed,
+            SubscriptionStatus.cancelled,
+        )
+        for status in stopped:
+            with self.subTest(status=status):
+                subscription = make_subscription()
+                subscription.status = status
+                for today in (date(2030, 6, 1), date(2030, 9, 1)):
+                    sync_cycles(subscription, today)
+                    self.assertEqual([c.status for c in subscription.cycles], [CycleStatus.paid])
+
     def test_pause_leaves_a_gap(self):
         subscription = make_subscription()
         sync_cycles(subscription, TODAY)

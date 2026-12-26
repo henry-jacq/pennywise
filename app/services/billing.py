@@ -15,6 +15,11 @@ from app.models import (
 )
 
 HORIZON_MONTHS = 18
+STOPPED = {
+    SubscriptionStatus.paused,
+    SubscriptionStatus.lapsed,
+    SubscriptionStatus.cancelled,
+}
 NOT_CHARGED = {CycleStatus.skipped, CycleStatus.missed, CycleStatus.refunded}
 
 
@@ -145,6 +150,10 @@ def cost_by_month(subscriptions: Iterable[Subscription], year: int) -> list[int]
 def _billing_end(subscription: Subscription, today: date) -> date:
     """The first date that is no longer billed."""
     horizon = planned_until(today)
+    is_stopped = subscription.status in STOPPED and subscription.cancelled_at is None
+    if is_stopped and not subscription.cycles:
+        # Loaded as stopped, but not since when. Only the last payment is certain.
+        return subscription.anchor_date + timedelta(days=1)
     if subscription.status == SubscriptionStatus.cancelled:
         return min(subscription.cancelled_at or today, horizon)
     if subscription.status in (SubscriptionStatus.paused, SubscriptionStatus.lapsed):
