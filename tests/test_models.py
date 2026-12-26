@@ -34,6 +34,11 @@ class MonthlyAccrualTest(unittest.TestCase):
     def test_half_paise_rounds_up(self):
         self.assertEqual(make_subscription(5, "2").monthly_accrual_paise(START), 3)
 
+    def test_annual_cost_is_not_twelve_rounded_months(self):
+        subscription = make_subscription(100_000, "3")
+        self.assertEqual(subscription.monthly_accrual_paise(START), 33_333)
+        self.assertEqual(subscription.annual_cost_paise(START), 400_000)
+
     def test_large_price_stays_exact(self):
         price = 2**53 + 1
         self.assertEqual(make_subscription(price, "1").monthly_accrual_paise(START), price)

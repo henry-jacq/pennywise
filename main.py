@@ -4,6 +4,7 @@ import typer
 
 from app.commands.close import close
 from app.commands.db import db_app
+from app.commands.goal import goal_app
 from app.commands.plan import plan_app
 from app.commands.subs import subs_app
 from app.commands.tx import tx_app
@@ -13,6 +14,7 @@ cli.add_typer(db_app, name="db")
 cli.add_typer(subs_app, name="subs")
 cli.add_typer(plan_app, name="plan")
 cli.add_typer(tx_app, name="tx")
+cli.add_typer(goal_app, name="goal")
 cli.command("close")(close)
 
 

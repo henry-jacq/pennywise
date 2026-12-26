@@ -1,0 +1,88 @@
+import unittest
+from datetime import date
+
+from app.models import Goal, GoalContribution
+from app.services.goals import contribute, forecast, observed_pace
+
+TODAY = date(2030, 6, 15)
+
+
+def make_goal(saved: int = 0, planned: int = 1_000) -> Goal:
+    return Goal(
+        name="Rainy day fund",
+        target_amount_paise=10_000,
+        current_amount_paise=saved,
+        monthly_contribution_paise=planned,
+    )
+
+
+def contributions(**by_month: int) -> list[GoalContribution]:
+    """contributions(m2030_05=100) means 100 paise in 2030-05."""
+    return [
+        GoalContribution(month=name[1:].replace("_", "-"), amount_paise=amount)
+        for name, amount in by_month.items()
+    ]
+
+
+class ObservedPaceTest(unittest.TestCase):
+    def test_recent_months_are_averaged(self):
+        cases = [
+            ("nothing yet", {}, None),
+            ("first month", {"m2030_06": 900}, 900),
+            ("this month not started", {"m2030_04": 100, "m2030_05": 300}, 200),
+            ("only the last three", {"m2030_01": 9_000, "m2030_05": 300, "m2030_06": 300}, 200),
+            ("stopped", {"m2030_01": 9_000}, 0),
+            ("money taken out", {"m2030_05": 300, "m2030_06": -500}, -100),
+        ]
+        for name, months, pace in cases:
+            with self.subTest(name):
+                self.assertEqual(observed_pace(contributions(**months), TODAY), pace)
+
+    def test_window_crosses_the_year(self):
+        recent = contributions(m2029_11=300, m2029_12=300, m2030_01=300)
+        self.assertEqual(observed_pace(recent, date(2030, 1, 5)), 300)
+
+
+class ForecastTest(unittest.TestCase):
+    def test_planned_pace_until_the_first_contribution(self):
+        result = forecast(make_goal(), TODAY)
+
+        self.assertTrue(result.is_planned_pace)
+        self.assertEqual(result.reached_by, date(2031, 4, 1))
+
+    def test_actual_pace_replaces_the_plan(self):
+        goal = make_goal()
+        contribute(goal, 2_000, TODAY)
+        result = forecast(goal, TODAY)
+
+        self.assertFalse(result.is_planned_pace)
+        self.assertEqual(result.monthly_paise, 2_000)
+        self.assertEqual(result.reached_by, date(2030, 10, 1))
+
+    def test_stalled_goal_has_no_date(self):
+        goal = make_goal(saved=500)
+        goal.contributions = contributions(m2030_01=500)
+
+        self.assertIsNone(forecast(goal, TODAY).reached_by)
+
+
+class ContributeTest(unittest.TestCase):
+    def test_add_and_withdraw_change_the_balance(self):
+        goal = make_goal(saved=500)
+        contribute(goal, 300, TODAY)
+        contribute(goal, -800, TODAY)
+
+        self.assertEqual(goal.current_amount_paise, 0)
+        self.assertEqual([c.amount_paise for c in goal.contributions], [300, -800])
+        self.assertEqual(goal.contributions[0].month, "2030-06")
+
+    def test_cannot_withdraw_more_than_saved(self):
+        goal = make_goal(saved=500)
+
+        with self.assertRaisesRegex(ValueError, "does not hold that much"):
+            contribute(goal, -501, TODAY)
+        self.assertEqual(goal.current_amount_paise, 500)
+
+
+if __name__ == "__main__":
+    unittest.main()

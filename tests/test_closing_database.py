@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.models import Accrual, AllocationPlan, Envelope, PlanStatus, Subscription
+from app.models import Accrual, AllocationPlan, Envelope, Goal, PlanStatus, Subscription
 from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
 from app.services.closing import (
@@ -16,6 +16,7 @@ from app.services.closing import (
     require_open_month,
     summarise_month,
 )
+from app.services.goals import contribute
 from app.services.planning import build_plan, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
 from app.services.transactions import build_transaction, pay_cycle
@@ -73,6 +74,16 @@ class CloseMonthTest(DatabaseTestCase):
         _, summary = self.summarise()
         household = next(r for r in summary.categories if r.name == "Household")
         self.assertEqual(household.actual, 200)
+
+    def test_goal_contributions_of_the_month_are_compared(self):
+        goal = self.session.scalars(select(Goal)).one()
+        contribute(goal, 30_000, date(2030, 1, 10))
+        contribute(goal, -5_000, date(2030, 1, 20))
+        contribute(goal, 40_000, AFTER)
+
+        _, summary = self.summarise()
+        (result,) = summary.goals
+        self.assertEqual((result.planned, result.added), (50_000, 25_000))
 
     def test_flexible_income_is_kept_apart(self):
         self.add("10000", income="Example salary")

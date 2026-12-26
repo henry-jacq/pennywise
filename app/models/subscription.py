@@ -116,11 +116,17 @@ class Subscription(TimestampMixin, Base):
 
     def monthly_accrual_paise(self, as_of: Optional[date] = None) -> int:
         """Amortized monthly cost: price / coverage_months."""
+        return self._cost_paise(1, as_of)
+
+    def annual_cost_paise(self, as_of: Optional[date] = None) -> int:
+        return self._cost_paise(12, as_of)
+
+    def _cost_paise(self, months: int, as_of: Optional[date]) -> int:
         price = self.current_price_paise(as_of)
         if price is None:
             return 0
-        monthly = Decimal(price) / self.coverage_months
-        return int(monthly.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        cost = Decimal(price * months) / self.coverage_months
+        return int(cost.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
     def __repr__(self) -> str:
         return f"<Subscription {self.name} {self.status}>"

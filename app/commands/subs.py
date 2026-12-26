@@ -8,6 +8,7 @@ import typer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services.alerts import Alert, payment_alerts
 from app.services.billing import (
     cash_by_month,
     cost_by_month,
@@ -15,34 +16,31 @@ from app.services.billing import (
     planned_until,
     sync_cycles,
 )
-from app.commands.options import PastDate
+from app.commands.options import PastDate, parse_amount
 from app.commands.problems import show_problems
 from app.core.db import SessionLocal
-from app.models import CycleStatus, Subscription, SubscriptionStatus
-from app.core.money import format_inr, to_paise
+from app.models import CycleStatus, LapseImpact, Subscription, SubscriptionStatus
+from app.core.money import format_inr
 from app.services.closing import require_open_month
+from app.services.lookup import find_by_name
 from app.services.transactions import pay_cycle
 
 subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
-
-Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
-
-
-def parse_amount(text: str) -> int:
-    try:
-        paise = to_paise(text)
-    except ValueError as error:
-        raise typer.BadParameter(str(error))
-    if paise <= 0:
-        raise typer.BadParameter("amount must be more than zero")
-    return paise
-
 
 Amount = Annotated[
     int | None,
     typer.Option(parser=parse_amount, metavar="RUPEES", help="Default: the expected price."),
 ]
+Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
 
+LAPSE_NOTES = {
+    LapseImpact.data_loss: "you lose data",
+    LapseImpact.penalty: "you pay a penalty",
+    LapseImpact.service_stops: "the service stops",
+    LapseImpact.none: "",
+}
+# On the 1 to 5 scale, a subscription used this little is worth questioning.
+LOW_USE = 2
 # A month is a cash spike when it takes at least this many times the average month.
 SPIKE_FACTOR = 2
 
@@ -50,15 +48,9 @@ SPIKE_FACTOR = 2
 @subs_app.command("list")
 def subs_list() -> None:
     """Show each active subscription and what it costs per month."""
-    active = (SubscriptionStatus.active, SubscriptionStatus.trial)
-    query = (
-        select(Subscription)
-        .where(Subscription.status.in_(active))
-        .order_by(Subscription.name)
-    )
     with SessionLocal() as session:
         monthly_costs = {
-            sub.name: sub.monthly_accrual_paise() for sub in session.scalars(query)
+            sub.name: sub.monthly_accrual_paise() for sub in _active_subscriptions(session)
         }
 
     for name, paise in monthly_costs.items():
@@ -141,6 +133,89 @@ def subs_accrual(year: Year) -> None:
     with SessionLocal.begin() as session:
         cost = cost_by_month(synced_subscriptions(session, today), year)
     _print_year(year, cost, [""] * 12, today)
+
+
+@subs_app.command("review")
+def subs_review() -> None:
+    """Show what each subscription costs per year next to how much you use it."""
+    with SessionLocal() as session:
+        rows = [
+            (sub.annual_cost_paise(), sub.name, sub.utilization)
+            for sub in _active_subscriptions(session)
+        ]
+    for cost, name, use in sorted(rows, key=lambda row: row[0], reverse=True):
+        typer.echo(f"{name:<30} {format_inr(cost):>14}  {_describe_use(use)}")
+    typer.echo(f"{'Total per year':<30} {format_inr(sum(row[0] for row in rows)):>14}")
+
+
+@subs_app.command("alerts")
+@show_problems()
+def subs_alerts() -> None:
+    """Show payments that need attention now, worst consequence first."""
+    today = date.today()
+    with SessionLocal.begin() as session:
+        lines = [
+            _describe_alert(alert, today)
+            for alert in payment_alerts(synced_subscriptions(session, today), today)
+        ]
+    typer.echo("\n".join(lines) or "Nothing needs attention.")
+
+
+@subs_app.command("edit")
+@show_problems()
+def subs_edit(
+    name: str,
+    use: Annotated[
+        int | None, typer.Option(min=1, max=5, help="How much you use it, 5 is most.")
+    ] = None,
+    lapse: Annotated[
+        LapseImpact | None, typer.Option(help="What happens if you miss a payment.")
+    ] = None,
+    remind: Annotated[
+        int | None, typer.Option(min=0, help="Days before the due date to alert you.")
+    ] = None,
+    grace: Annotated[
+        int | None, typer.Option(min=0, help="Days it keeps working after the due date.")
+    ] = None,
+) -> None:
+    """Set the details used by review and alerts."""
+    with SessionLocal.begin() as session:
+        subscription = find_by_name(session, Subscription, name)
+        if use is not None:
+            subscription.utilization = use
+        if lapse is not None:
+            subscription.lapse_impact = lapse
+        if remind is not None:
+            subscription.reminder_days_before = remind
+        if grace is not None:
+            subscription.grace_days = grace
+    typer.echo("Saved.")
+
+
+def _active_subscriptions(session: Session) -> list[Subscription]:
+    active = (SubscriptionStatus.active, SubscriptionStatus.trial)
+    query = (
+        select(Subscription)
+        .where(Subscription.status.in_(active))
+        .order_by(Subscription.name)
+    )
+    return list(session.scalars(query))
+
+
+def _describe_use(use: int | None) -> str:
+    if use is None:
+        return "use not rated"
+    return f"use {use}/5" + ("  worth keeping?" if use <= LOW_USE else "")
+
+
+def _describe_alert(alert: Alert, today: date) -> str:
+    due = alert.cycle.due_date
+    timing = f"overdue since {due}" if due < today else f"due {due}"
+    consequence = LAPSE_NOTES[alert.subscription.lapse_impact]
+    if consequence:
+        timing += f", {consequence} after {alert.last_safe_day}"
+    amount = format_inr(alert.cycle.expected_amount_paise)
+    return f"{alert.subscription.name:<30} {amount:>14}  {timing}"
 
 
 def synced_subscriptions(session: Session, today: date) -> list[Subscription]:

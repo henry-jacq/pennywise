@@ -20,6 +20,7 @@ from app.models import (
 )
 from app.schemas import TransactionCreate
 from app.services.billing import mark_paid, mark_unpaid, next_open_cycle
+from app.services.lookup import find_by_name
 
 # How many days before its due date a payment is still recognised.
 EARLY_DAYS = 10
@@ -31,28 +32,28 @@ def build_transaction(session: Session, entry: TransactionCreate) -> Transaction
         txn_date=entry.date, amount_paise=entry.amount, description=entry.note
     )
     if entry.income:
-        source = _find(session, IncomeSource, entry.income)
+        source = find_by_name(session, IncomeSource, entry.income)
         transaction.direction = TxnDirection.inflow
         transaction.income_source_id = source.id
-        account = _find(session, Account, entry.account) if entry.account else source.account
+        account = find_by_name(session, Account, entry.account) if entry.account else source.account
         transaction.account_id = account.id
         return transaction
 
     transaction.account_id = _choose_account(session, entry.account).id
     if entry.to_account:
         transaction.direction = TxnDirection.transfer
-        transaction.counter_account_id = _find(session, Account, entry.to_account).id
+        transaction.counter_account_id = find_by_name(session, Account, entry.to_account).id
         if transaction.counter_account_id == transaction.account_id:
             raise ValueError("a transfer needs two different accounts")
         return transaction
 
     transaction.direction = TxnDirection.outflow
     if entry.envelope:
-        envelope = _find(session, Envelope, entry.envelope)
+        envelope = find_by_name(session, Envelope, entry.envelope)
         transaction.envelope_id = envelope.id
         transaction.category_id = envelope.category_id
     else:
-        transaction.category_id = _find(session, ExpenseCategory, entry.category).id
+        transaction.category_id = find_by_name(session, ExpenseCategory, entry.category).id
     return transaction
 
 
@@ -124,19 +125,9 @@ def _is_unrecorded(cycle: BillingCycle, transaction: Transaction) -> bool:
     )
 
 
-def _find[Named: (Account, Envelope, ExpenseCategory, IncomeSource)](
-    session: Session, model: type[Named], name: str
-) -> Named:
-    row = session.scalars(select(model).where(model.name == name)).one_or_none()
-    if row is None:
-        known = ", ".join(session.scalars(select(model.name).order_by(model.name)))
-        raise ValueError(f"{name!r} not found. Known: {known}")
-    return row
-
-
 def _choose_account(session: Session, name: str | None) -> Account:
     if name:
-        return _find(session, Account, name)
+        return find_by_name(session, Account, name)
     accounts = list(session.scalars(select(Account).where(Account.is_active)))
     if len(accounts) != 1:
         names = ", ".join(account.name for account in accounts)

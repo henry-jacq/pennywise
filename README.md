@@ -4,6 +4,7 @@ A Personal Finance Knowledge Base
 
 ## Changelog
 
+- **2026-12-26:** Added savings goals, `subs review`, `subs alerts` and `subs edit`.
 - **2026-12-26:** Added `close`, `plan save`, `tx list` and `tx delete`.
 - **2026-12-26:** Added `tx add` to record transactions. `subs pay` now records one too.
 - **2026-12-26:** Moved the code into `app/`, with commands in `app/commands/`.
@@ -54,6 +55,11 @@ Needs Python 3.14 and an existing, empty PostgreSQL database.
 | `pennywise subs pay "Magazine"` | Marks the oldest unpaid payment as paid and records the transaction. Options: `--amount 1300`, `--on 2027-01-05` |
 | `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
+| `pennywise subs review` | Yearly cost of each subscription, next to how much you use it |
+| `pennywise subs alerts` | Payments that need attention now, worst consequence first |
+| `pennywise subs edit "Magazine" --use 2` | Sets details for review and alerts. Also `--lapse`, `--remind` and `--grace` |
+| `pennywise goal list` | Progress of each goal and when you reach it at your actual pace |
+| `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
 | `pennywise tx add 250 --category Household` | Records spending. Use `--envelope`, `--income` or `--to` instead for other movements |
 | `pennywise tx list 2027-01` | Transactions of a month, with their numbers |
 | `pennywise tx delete 12` | Deletes a transaction. A subscription payment it settled becomes unpaid again |
@@ -69,7 +75,9 @@ If spending may be a subscription payment, `tx add` asks before linking the two.
 In a close, subscriptions count at their monthly cost, not when the lump payment was made. A closed
 month cannot be changed or reopened.
 
-The `subs` commands, except `subs list`, also plan payments 18 months ahead and save that plan.
+`goal add` only tracks the goal. If the money moves to another account, record that with `tx add --to`.
+
+`subs upcoming`, `pay`, `calendar`, `accrual` and `alerts` also plan payments 18 months ahead and save that plan.
 
 ## Development
 
@@ -77,7 +85,7 @@ The `subs` commands, except `subs list`, also plan payments 18 months ahead and 
 |---|---|
 | `main.py` | Entry point; connects the command groups |
 | `app/commands/` | One file per command group: input, output and nothing else |
-| `app/services/` | The logic: billing, planning, seeding, transactions, closing |
+| `app/services/` | The logic: billing, planning, seeding, transactions, closing, goals, alerts |
 | `app/core/` | What everything else builds on: config, database, money |
 | `app/schemas.py` | Checks for seed and plan files |
 | `app/models/` | Database tables |

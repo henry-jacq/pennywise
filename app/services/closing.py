@@ -20,6 +20,7 @@ from app.models import (
     Envelope,
     ExpenseCategory,
     Goal,
+    GoalContribution,
     PlanStatus,
     PlanTargetType,
     Subscription,
@@ -52,6 +53,7 @@ class EnvelopeResult:
 class GoalResult:
     name: str
     planned: int
+    added: int
 
 
 @dataclass
@@ -194,8 +196,15 @@ def _envelope_results(
 
 def _goal_results(session: Session, plan: AllocationPlan) -> list[GoalResult]:
     planned = _planned(plan, PlanTargetType.goal)
-    goals = session.scalars(select(Goal).where(Goal.id.in_(planned)).order_by(Goal.name))
-    return [GoalResult(goal.name, planned[goal.id]) for goal in goals]
+    added: Counter[int] = Counter()
+    contributions = select(GoalContribution).where(GoalContribution.month == plan.month)
+    for contribution in session.scalars(contributions):
+        added[contribution.goal_id] += contribution.amount_paise
+    return [
+        GoalResult(goal.name, planned.get(goal.id, 0), added[goal.id])
+        for goal in session.scalars(select(Goal).order_by(Goal.name))
+        if goal.id in planned or added[goal.id]
+    ]
 
 
 def _planned(plan: AllocationPlan, target_type: PlanTargetType) -> dict[int, int]:

@@ -33,6 +33,12 @@ def _print_summary(month: str, summary: MonthSummary) -> None:
         _print_amounts(category.name, category.planned, category.actual)
     typer.echo()
 
+    if summary.goals:
+        _print_row("Goals", "Planned", "Added", "Left")
+        for goal in summary.goals:
+            _print_amounts(goal.name, goal.planned, goal.added)
+        typer.echo()
+
     if summary.envelopes:
         _print_row("Envelopes", "Added", "Spent", "Balance")
     for result in summary.envelopes:
@@ -42,8 +48,6 @@ def _print_summary(month: str, summary: MonthSummary) -> None:
             format_inr(result.spent),
             format_inr(result.balance),
         )
-    for goal in summary.goals:
-        typer.echo(f"Goal {goal.name}: {format_inr(goal.planned)} planned, not tracked yet")
     if summary.flexible_received:
         typer.echo(f"Flexible income to assign: {format_inr(summary.flexible_received)}")
     for cycle in summary.unpaid:
