@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from decimal import Decimal
 
-from app.billing import (
+from app.services.billing import (
     add_months,
     cash_by_month,
     cost_by_month,

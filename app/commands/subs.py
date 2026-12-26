@@ -8,7 +8,7 @@ import typer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.billing import (
+from app.services.billing import (
     cash_by_month,
     cost_by_month,
     mark_paid,
@@ -16,9 +16,9 @@ from app.billing import (
     planned_until,
     sync_cycles,
 )
-from app.db import SessionLocal
+from app.core.db import SessionLocal
 from app.models import CycleStatus, Subscription, SubscriptionStatus
-from app.money import format_inr, to_paise
+from app.core.money import format_inr, to_paise
 
 subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
 

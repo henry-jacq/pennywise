@@ -12,7 +12,7 @@ from app.models import (
     Subscription,
     SubscriptionStatus,
 )
-from app.money import split_evenly
+from app.core.money import split_evenly
 
 HORIZON_MONTHS = 18
 NOT_CHARGED = {CycleStatus.skipped, CycleStatus.missed, CycleStatus.refunded}

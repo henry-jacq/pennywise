@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema
 
-from app.billing import sync_cycles
+from app.services.billing import sync_cycles
 from app.models import (
     SCHEMA,
     Account,

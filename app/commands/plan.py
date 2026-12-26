@@ -8,9 +8,9 @@ import yaml
 from pydantic import ValidationError
 
 from app.commands.problems import print_problems
-from app.db import SessionLocal
-from app.money import format_inr
-from app.planning import build_plan, load_plan_file
+from app.core.db import SessionLocal
+from app.core.money import format_inr
+from app.services.planning import build_plan, load_plan_file
 
 plan_app = typer.Typer(no_args_is_help=True, help="Plan where each month's income goes.")
 

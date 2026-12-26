@@ -1,8 +1,8 @@
-"""Runs migrations against the engine configured in app/db.py."""
+"""Runs migrations against the engine configured in app/core/db.py."""
 
 from alembic import context
 
-from app.db import engine
+from app.core.db import engine
 from app.models import SCHEMA, Base
 
 

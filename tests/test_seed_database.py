@@ -9,7 +9,7 @@ from sqlalchemy.schema import CreateSchema
 
 from app.models import SCHEMA, Account, Base, Subscription, SubscriptionPrice
 from app.schemas import SeedData
-from app.seed import seed
+from app.services.seed import seed
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 

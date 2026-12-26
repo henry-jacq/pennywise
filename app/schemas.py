@@ -23,7 +23,7 @@ from app.models.enums import (
     PlanTargetType,
     SubscriptionStatus,
 )
-from app.money import format_inr, to_paise
+from app.core.money import format_inr, to_paise
 
 Paise = Annotated[int, BeforeValidator(to_paise)]
 NonNegativePaise = Annotated[Paise, Field(ge=0)]

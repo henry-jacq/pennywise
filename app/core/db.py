@@ -8,10 +8,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema
 
-from app.config import settings
+from app.core.config import settings
 from app.models import SCHEMA
 
-ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
+ALEMBIC_INI = Path(__file__).parents[2] / "alembic.ini"
 
 engine = create_engine(settings["DB_URL"])
 SessionLocal = sessionmaker(engine)

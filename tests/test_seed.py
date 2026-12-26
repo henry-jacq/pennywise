@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.schemas import SeedData
-from app.seed import load_seed_file
+from app.services.seed import load_seed_file
 
 EXAMPLE_FILE = Path(__file__).parent.parent / "seed.example.toml"
 

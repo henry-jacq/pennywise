@@ -65,7 +65,9 @@ The `subs` commands, except `subs list`, also plan payments 18 months ahead and 
 |---|---|
 | `main.py` | Entry point; connects the command groups |
 | `app/commands/` | One file per command group: input, output and nothing else |
-| `app/` | The logic: billing, planning, seeding, money, database |
+| `app/services/` | The logic: billing, planning, seeding |
+| `app/core/` | What everything else builds on: config, database, money |
+| `app/schemas.py` | Checks for seed and plan files |
 | `app/models/` | Database tables |
 
 Run the tests with `python -m unittest`. The database tests are skipped unless `TEST_DATABASE_URL`

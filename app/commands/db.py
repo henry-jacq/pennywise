@@ -8,8 +8,8 @@ import typer
 from pydantic import ValidationError
 
 from app.commands.problems import print_problems
-from app.db import SessionLocal, init_db
-from app.seed import load_seed_file, seed
+from app.core.db import SessionLocal, init_db
+from app.services.seed import load_seed_file, seed
 
 db_app = typer.Typer(no_args_is_help=True, help="Set up the database.")
 

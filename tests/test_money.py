@@ -1,7 +1,7 @@
 import unittest
 from decimal import Decimal
 
-from app.money import format_inr, split_evenly, to_paise, to_rupees
+from app.core.money import format_inr, split_evenly, to_paise, to_rupees
 
 
 class ToPaiseTest(unittest.TestCase):

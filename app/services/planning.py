@@ -15,7 +15,7 @@ from app.models import (
     IncomeSource,
     PlanTargetType,
 )
-from app.money import to_rupees
+from app.core.money import to_rupees
 from app.schemas import AllocationPlanCreate, AllocationPlanLineCreate, PlanFile
 
 

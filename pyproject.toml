@@ -14,7 +14,7 @@ pennywise = "main:cli"
 
 [tool.setuptools]
 py-modules = ["main"]
-packages = ["app", "app.commands", "app.models"]
+packages = ["app", "app.commands", "app.core", "app.models", "app.services"]
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
