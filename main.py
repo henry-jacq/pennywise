@@ -20,6 +20,7 @@ from app.commands.subs import subs_app
 from app.commands.sync import sync_app
 from app.commands.tag import tag_app
 from app.commands.tx import tx_app
+from app.commands.web import web
 
 cli = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 cli.callback()(sync_around)
@@ -40,6 +41,7 @@ cli.add_typer(sync_app, name="sync")
 cli.command("dashboard")(dashboard)
 cli.command("close")(close)
 cli.command("assign")(assign_money)
+cli.command("web")(web)
 
 
 if __name__ == "__main__":

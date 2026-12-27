@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from typer.testing import CliRunner
 
@@ -98,6 +99,27 @@ class EditCommandTest(unittest.TestCase):
                 result = CliRunner().invoke(cli, [group, "edit", "Something"])
                 self.assertEqual(result.exit_code, 1)
                 self.assertIn("give at least one thing to change", result.output)
+
+
+class WebCommandTest(unittest.TestCase):
+    def test_missing_install_is_explained(self):
+        with patch("app.commands.web.find_spec", return_value=None):
+            result = CliRunner().invoke(cli, ["web"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn('pip install -e ".[web]"', result.output)
+
+    def test_page_stays_on_this_computer(self):
+        with (
+            patch("app.commands.web.find_spec", return_value=True),
+            patch("app.commands.web.subprocess.run") as run,
+        ):
+            CliRunner().invoke(cli, ["web", "--port", "9000"])
+
+        [command] = run.call_args.args
+        self.assertIn("--server.address=127.0.0.1", command)
+        self.assertIn("--browser.gatherUsageStats=false", command)
+        self.assertIn("--server.port=9000", command)
 
 
 class TagCommandTest(unittest.TestCase):

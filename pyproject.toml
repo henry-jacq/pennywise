@@ -12,6 +12,10 @@ dynamic = ["dependencies"]
 [project.scripts]
 pennywise = "main:cli"
 
+# The web page needs many packages, so it is a separate choice.
+[project.optional-dependencies]
+web = ["streamlit==1.69.0"]
+
 [tool.setuptools]
 py-modules = ["main"]
 packages = [
@@ -22,6 +26,7 @@ packages = [
     "app.models",
     "app.reports",
     "app.services",
+    "app.web",
 ]
 
 [tool.setuptools.dynamic]
