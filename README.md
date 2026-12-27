@@ -6,7 +6,11 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 - Subscription cost spreader: spreads each subscription payment over the months it covers
 - Allocation validator: checks that allocations add up to the total income
-- Flexible income tracker: keeps flexible income out of the plan and shows its total at month-end
+- Flexible income tracker: keeps flexible income out of the plan, to assign once the month is closed
+- One-off cost spreader: spreads a yearly payment, such as insurance, over the months it is for
+- Account balances and investments: what each account holds, and what your investments gained
+- Tags and graphs: label transactions, and see your money as bars
+- Web page: the same numbers in your browser, on your computer only
 - Goal tracker: emergency fund target and other contributions
 - Month-end summary: compares planned with actual, updates envelope balances and locks the month
 - Device sync: shares your data between devices through a folder, without a central server
@@ -14,6 +18,9 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-27:** Added `web`, a page that shows everything in your browser. Update with `pennywise db init`.
+- **2026-12-27:** Added `assign` for money left over after a close, `tx add --months` to spread a cost, `account`,
+  `invest`, `tag`, `graph`, `category`, `plan delete`, and `edit` for goals and envelopes.
 - **2026-12-27:** Added `dashboard`, which shows this month so far, payments and goals on one screen.
 - **2026-12-27:** The alert email shows the total due. The summary email adds the result, changes since the month
   before, goal progress, large payments ahead and next steps.
@@ -34,10 +41,8 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Notes
 
-- `amortize_over_months`: for expenses that do not fit into a single month
-- Needs a graph visualizer
-- Needs tags
-- Sinking funds
+- Accounts, categories, envelopes and goals are added with `db seed`. Commands can only change them
+- An investment's value is not looked up. You record what your broker shows
 
 ## Setup
 
@@ -110,6 +115,7 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise income edit "Example salary" --amount 12000` | Changes the expected amount. `--inactive` leaves it out of plans |
 | `pennywise envelope list` | What each envelope holds, and what was spent since the last close |
 | `pennywise tx add 250 --category Household` | Records spending. Use `--envelope`, `--income` or `--to` instead for other movements |
+| `pennywise tx add 6000 --category Household --months 12` | Spreads one payment over 12 months. Add labels with `--tag` |
 | `pennywise tx list 2027-01` | Transactions of a month, with their numbers |
 | `pennywise tx delete 12` | Deletes a transaction. A subscription payment it settled becomes unpaid again |
 | `pennywise plan validate plan.example.yaml` | Checks that a plan uses exactly the month's income, or shows the gap |
@@ -118,7 +124,22 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise mail summary` | Emails last month next to its saved plan. A closed month shows its final numbers |
 | `pennywise mail send "Goals"` | Emails any text piped in, such as `pennywise goal list \| pennywise mail send "Goals"` |
 | `pennywise plan show 2027-01` | The plan saved for a month |
+| `pennywise plan delete 2027-01` | Deletes the plan of a month that is not closed |
 | `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
+| `pennywise assign` | Money left over from closed months, and where you gave it |
+| `pennywise assign 500 --goal "Rainy day fund"` | Gives some of it to a goal. Use `--envelope` for an envelope, `--undo NUMBER` to take it back |
+| `pennywise account list` | What each account holds now |
+| `pennywise account edit "Example Bank" --balance 9500` | Corrects what an account holds. Also `--name` and `--inactive` |
+| `pennywise invest list` | What you put into each broker account, its worth and your gain |
+| `pennywise invest value "Example Broker" 12500` | Records what an investment is worth. Option: `--on 2027-01-31` |
+| `pennywise category list` | Your spending categories. `category edit` changes one |
+| `pennywise goal edit "Rainy day fund" --target 20000` | Changes a goal. Also `--monthly`, `--by`, `--priority`, `--name` and `--inactive` |
+| `pennywise envelope edit "Repairs" --monthly 300` | Changes an envelope. Also `--target`, `--allow-negative`, `--name` and `--inactive` |
+| `pennywise tag add 12 goa-trip` | Labels a transaction. `tag remove` takes the label off |
+| `pennywise tag list` | What was spent under each tag. `tag show goa-trip` lists its transactions |
+| `pennywise graph months` | Received and spent each month, as bars. Option: `--last 12` |
+| `pennywise graph categories 2027-01` | Where the money went in a month. `graph goals` shows goal progress |
+| `pennywise web` | Everything on a web page. See [Web page](#web-page) |
 
 A late payment starts a new period on the day you paid, so later due dates move with it. An early
 payment keeps them as they were.
@@ -130,6 +151,12 @@ month cannot be changed or reopened.
 
 `goal add` only tracks the goal. If the money moves to another account, record that with `tx add --to`.
 
+What a month leaves over is the income received, less spending and what went to envelopes and goals. Costs count
+per month here too, so just after a large yearly payment it can be more than your accounts hold.
+
+An investment is an account of the type `broker`. Put money in with `tx add --to`, and record its value from time
+to time. Money added after the last value counts at face value until you record a new one.
+
 ## Monthly routine
 
 | When | What to do |
@@ -138,7 +165,7 @@ month cannot be changed or reopened.
 | During the month | Record spending and income with `tx add`, savings with `goal add` and bills with `subs pay` |
 | Any time | See what is due with `subs alerts` or `subs upcoming` |
 | After the month ends | Check the entries with `tx list`, look at `mail summary`, then run `close` |
-| After closing | Make a backup with `db export` |
+| After closing | Give what is left over a purpose with `assign`, then make a backup with `db export` |
 
 ## Fix a mistake
 
@@ -148,11 +175,13 @@ month cannot be changed or reopened.
 | Wrong subscription payment | Delete its transaction. The payment becomes unpaid again and its dates go back |
 | Wrong plan | Correct the file and run `plan save` again |
 | Wrong goal amount | `goal withdraw` the same amount |
+| Money assigned to the wrong place | `assign --undo NUMBER`, until you close another month |
+| Account differs from your bank | Look for a missing entry, or set it with `account edit --balance` |
 | Wrong price | `subs price` again with the same `--from` date |
 | Paused or cancelled by accident | `subs resume` |
 | New salary | `income edit`, then update your plan file |
 
-None of these can change a closed month. The only way back is a backup made before closing.
+Tags are only labels, so they can always be changed. Nothing else can change a closed month. The only way back is a backup made before closing.
 
 ## Back up and restore
 
@@ -190,6 +219,18 @@ pg_restore -h localhost -U USER --no-owner --dbname=pennywise_restored ~/pennywi
 Load that kind into an empty database without running `db init` first.
 
 Also copy `.env` and your `*.local*` files. Backups hold your real figures, so keep them private.
+
+## Web page
+
+The page needs many extra packages (about 450 MB), so it is a separate install:
+
+```bash
+pip install -e ".[web]"
+pennywise web
+```
+
+Open the link it prints, usually <http://127.0.0.1:8501>, and stop it with Ctrl+C. The page only shows data. To change
+something, use the commands and reload the page. Other devices cannot open it.
 
 ## Email
 
@@ -329,7 +370,7 @@ pw subs list
 **Update** after pulling new code. Make a backup first:
 
 ```bash
-pip install -e .
+pip install -e .   # or ".[web]" if you use the web page
 pennywise db init
 ```
 
@@ -361,6 +402,7 @@ systemctl --user daemon-reload
 | `app/commands/` | One file per command group, and nothing else |
 | `app/cli/` | Options and error messages shared by the commands |
 | `app/reports/` | What the reports contain, as text and as styled email |
+| `app/web/` | The web page |
 | `app/services/` | The logic: billing, planning, seeding, transactions, closing, goals, alerts |
 | `app/core/` | What everything else builds on: config, database, money, email |
 | `systemd/` | Timers that send the emails |
