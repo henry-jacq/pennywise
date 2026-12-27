@@ -28,6 +28,8 @@ from .accrual import Accrual
 from .transaction import Transaction
 from .plan import AllocationPlan, PlanLine
 from .goal import Goal, GoalContribution
+from .assignment import Assignment
+from .valuation import Valuation
 from .sync import SyncState
 
 __all__ = [
@@ -37,7 +39,7 @@ __all__ = [
     "Account", "IncomeSource", "ExpenseCategory", "Envelope",
     "Subscription", "SubscriptionPrice", "BillingCycle", "Accrual",
     "Transaction", "AllocationPlan", "PlanLine", "Goal", "GoalContribution",
-    "SyncState",
+    "Assignment", "Valuation", "SyncState",
     # enums
     "AccountType", "AccrualSourceType", "AllocationPolicy",
     "BillingIntervalUnit", "CategoryKind", "CycleStatus", "GoalKind",

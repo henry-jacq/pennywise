@@ -7,14 +7,18 @@ the same row differently, nobody can tell which is right, so the merge is refuse
 from pydantic import BaseModel
 from sqlalchemy import Table
 
-from app.models import GoalContribution, PlanLine, PlanStatus, Transaction
+from app.models import Assignment, GoalContribution, PlanLine, PlanStatus, Transaction
 from app.services.planning import TARGET_MODELS
 from app.services.transfer import TABLES, DataFile
 
 # Set by each device on its own, so these do not count as a difference.
 OWN_FIELDS = {"id", "created_at", "updated_at"}
 # Two equal rows here are two real entries, such as the same bus fare paid twice.
-ENTRIES = {Transaction.__tablename__, GoalContribution.__tablename__}
+ENTRIES = {
+    Transaction.__tablename__,
+    GoalContribution.__tablename__,
+    Assignment.__tablename__,
+}
 
 type Rows = dict[int, BaseModel]
 # For each table, the new id of every row the second device added.

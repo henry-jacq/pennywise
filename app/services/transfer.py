@@ -4,20 +4,23 @@ import os
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
-from sqlalchemy import Table, delete, func, insert, select
+from sqlalchemy import ARRAY, Table, delete, func, insert, select
 from sqlalchemy.orm import Session
 
-from app.models import Base, SyncState
+from app.models import Assignment, Base, SyncState, Valuation
 
 # Tables that others refer to come first, so rows can be added in this order.
 TABLES = [table for table in Base.metadata.sorted_tables if table is not SyncState.__table__]
+# Files made before these tables existed do not have them, and can still be loaded.
+NEWER_TABLES = {Assignment.__table__, Valuation.__table__}
 
 
 def _row_model(table: Table) -> type[BaseModel]:
     """Checks one row. An optional column may be missing, as in a file from an older version."""
     fields = {}
     for column in table.columns:
-        column_type = column.type.python_type
+        is_list = isinstance(column.type, ARRAY)
+        column_type = list[str] if is_list else column.type.python_type
         fields[column.name] = (column_type | None, None) if column.nullable else (column_type, ...)
     return create_model(table.name, __config__=ConfigDict(extra="forbid"), **fields)
 
@@ -25,7 +28,10 @@ def _row_model(table: Table) -> type[BaseModel]:
 DataFile = create_model(
     "DataFile",
     __config__=ConfigDict(extra="forbid"),
-    **{table.name: (list[_row_model(table)], ...) for table in TABLES},
+    **{
+        table.name: (list[_row_model(table)], [] if table in NEWER_TABLES else ...)
+        for table in TABLES
+    },
 )
 
 

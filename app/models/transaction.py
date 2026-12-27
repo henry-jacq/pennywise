@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import (
+    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
     Date,
     ForeignKey,
+    Integer,
+    String,
     Text,
 )
 
@@ -44,6 +47,9 @@ class Transaction(TimestampMixin, Base):
         ForeignKey(fk("accounts.id"))
     )
 
+    # How many months this expense is for. Empty for an ordinary expense.
+    spread_months: Mapped[Optional[int]] = mapped_column(Integer)
+    tags: Mapped[Optional[List[str]]] = mapped_column(ARRAY(String(30)))
     description: Mapped[Optional[str]] = mapped_column(Text)
     is_reconciled: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -53,6 +59,7 @@ class Transaction(TimestampMixin, Base):
     counter_account: Mapped[Optional["Account"]] = relationship(
         foreign_keys=[counter_account_id]
     )
+    category: Mapped[Optional["ExpenseCategory"]] = relationship()
     envelope: Mapped[Optional["Envelope"]] = relationship(
         back_populates="transactions"
     )
@@ -68,6 +75,9 @@ class Transaction(TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("amount_paise > 0", name="amount_positive"),
+        CheckConstraint(
+            "spread_months IS NULL OR spread_months > 1", name="spread_months_several"
+        ),
         CheckConstraint(
             "(direction <> 'transfer') OR (counter_account_id IS NOT NULL)",
             name="transfer_needs_counter_account",
