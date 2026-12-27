@@ -10,7 +10,7 @@ from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import Account
-from app.services.accounts import balances, correct_balance
+from app.services.accounts import account_values, correct_balance
 from app.services.editing import change
 from app.services.lookup import find_by_name
 
@@ -19,11 +19,11 @@ account_app = typer.Typer(no_args_is_help=True, help="See and change your accoun
 
 @account_app.command("list")
 def account_list() -> None:
-    """Show what each account holds, from its opening balance and your transactions."""
+    """Show what each account holds now, and what your investments are worth."""
     query = select(Account).where(Account.is_active).order_by(Account.type, Account.name)
     total = 0
     with SessionLocal() as session:
-        held = balances(session)
+        held = account_values(session)
         for account in session.scalars(query):
             total += held[account.id]
             amount = format_inr(held[account.id])

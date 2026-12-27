@@ -190,7 +190,7 @@ class CloseMonthTest(DatabaseTestCase):
 
         result = insights()
         self.assertEqual((result.spent, result.planned), (30_000 + 19_950, 930_000))
-        self.assertEqual([goal.name for goal, _ in result.goals], ["Rainy day fund"])
+        self.assertEqual([p.goal.name for p in result.savings.set_aside], ["Rainy day fund"])
         self.assertFalse(result.is_closed)
 
     def test_month_with_only_subscription_costs_is_not_compared(self):
@@ -215,13 +215,13 @@ class CloseMonthTest(DatabaseTestCase):
 
         self.assertEqual((result.month, result.spent), ("2030-01", 30_000 + 19_950))
         self.assertEqual(result.planned, 930_000)
-        self.assertEqual([goal.name for goal, _ in result.goals], ["Rainy day fund"])
+        self.assertEqual([p.goal.name for p in result.savings.set_aside], ["Rainy day fund"])
 
     def test_dashboard_works_without_a_plan(self):
         result = build_dashboard(self.session, self.subscriptions, date(2030, 2, 10))
 
         self.assertIsNone(result.spent)
-        self.assertEqual(len(result.goals), 1)
+        self.assertEqual(len(result.savings.set_aside), 1)
 
     def test_spread_expense_counts_a_share_each_month(self):
         self.add("100", category="Household", account="Example Bank", spread_months=3)

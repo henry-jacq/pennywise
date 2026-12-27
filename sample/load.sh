@@ -41,6 +41,9 @@ for month in 11 12; do
 done
 add 3100 --category "Shopping" --account "Credit Card" --on 2026-11-23 --note "Over the plan"
 
+# The goal follows its account, so money moved there is recorded only once.
+"$pennywise" goal edit "Index fund" --account "Fund Broker" >/dev/null
+
 # Money moved between accounts: top-ups, the credit card bill and investments.
 for month in 10 11 12; do
     add 7500 --to "Food Card" --account "Sample Bank" --on 2026-$month-04 --note "Top-up"
@@ -56,18 +59,23 @@ add 6000 --category "Transport" --account "Sample Bank" --on 2026-11-18 --months
 add 4500 --category "Shopping" --account "Credit Card" --on 2026-12-09 --months 6 \
     --note "Desk chair" --tag home-office
 
-value() { "$pennywise" invest value "$1" "$2" --on "$3" >/dev/null; }
-funds=(10150 10300 10240 12450 14700 17150)
-stocks=(24600 25400 24100 26900 28050 30600)
-for index in {0..5}; do
-    month=$(printf "%02d" $((index + 7)))
-    value "Fund Broker" "${funds[index]}" "2026-$month-26"
-    value "Stock Broker" "${stocks[index]}" "2026-$month-26"
-done
+value() { "$pennywise" invest value "$1" "$2" --on "2026-$3-26" --note "$4" >/dev/null; }
+value "Fund Broker" 10150 07 "First value from the monthly statement"
+value "Fund Broker" 10300 08 "Monthly statement"
+value "Fund Broker" 10240 09 "Market fell a little"
+value "Fund Broker" 12450 10 "Market went up"
+value "Fund Broker" 14700 11 "Monthly statement"
+value "Fund Broker" 17150 12 "Good month for the index"
+value "Stock Broker" 24600 07 "First value from the app"
+value "Stock Broker" 25400 08 "Bank shares went up"
+value "Stock Broker" 24100 09 "Results were worse than expected"
+value "Stock Broker" 26900 10 "Dividend stayed in the account"
+value "Stock Broker" 28050 11 "Sold one share at a loss"
+value "Stock Broker" 30600 12 "Festival season sales"
 
 for month in 11 12; do
     "$pennywise" goal add "Rainy day fund" 2500 --on 2026-$month-08 >/dev/null
-    for goal in "New laptop" "Camera" "Bicycle" "Index fund" "Gold" "Wedding gift"; do
+    for goal in "New laptop" "Camera" "Bicycle" "Gold" "Wedding gift"; do
         "$pennywise" goal add "$goal" 1500 --on 2026-$month-08 >/dev/null
     done
 done

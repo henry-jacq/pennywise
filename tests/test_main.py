@@ -83,7 +83,9 @@ class AssignCommandTest(unittest.TestCase):
             (["500"], "one of --goal or --envelope"),
             (["500", "--goal", "A", "--envelope", "B"], "one of --goal or --envelope"),
             (["--goal", "A"], "give the amount too"),
+            (["--account", "A"], "give the amount too"),
             (["500", "--undo", "1"], "--undo is used on its own"),
+            (["--account", "A", "--undo", "1"], "--undo is used on its own"),
         ]
         for arguments, message in cases:
             with self.subTest(arguments=arguments):
@@ -99,6 +101,14 @@ class EditCommandTest(unittest.TestCase):
                 result = CliRunner().invoke(cli, [group, "edit", "Something"])
                 self.assertEqual(result.exit_code, 1)
                 self.assertIn("give at least one thing to change", result.output)
+
+
+class GoalCommandTest(unittest.TestCase):
+    def test_link_is_set_or_removed_not_both(self):
+        result = CliRunner().invoke(cli, ["goal", "edit", "A", "--account", "B", "--unlink"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("one of --account or --unlink", result.output)
 
 
 class WebCommandTest(unittest.TestCase):

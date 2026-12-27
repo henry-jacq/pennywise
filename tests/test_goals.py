@@ -32,6 +32,7 @@ class ObservedPaceTest(unittest.TestCase):
             ("this month not started", {"m2030_04": 100, "m2030_05": 300}, 200),
             ("only the last three", {"m2030_01": 9_000, "m2030_05": 300, "m2030_06": 300}, 200),
             ("stopped", {"m2030_01": 9_000}, 0),
+            ("later months do not count", {"m2030_05": 300, "m2030_07": 900}, 300),
             ("money taken out", {"m2030_05": 300, "m2030_06": -500}, -100),
         ]
         for name, months, pace in cases:
@@ -45,7 +46,7 @@ class ObservedPaceTest(unittest.TestCase):
 
 class ForecastTest(unittest.TestCase):
     def test_planned_pace_until_the_first_contribution(self):
-        result = forecast(make_goal(), TODAY)
+        result = forecast(make_goal(), 0, TODAY)
 
         self.assertTrue(result.is_planned_pace)
         self.assertEqual(result.reached_by, date(2031, 4, 1))
@@ -53,7 +54,7 @@ class ForecastTest(unittest.TestCase):
     def test_actual_pace_replaces_the_plan(self):
         goal = make_goal()
         contribute(goal, 2_000, TODAY)
-        result = forecast(goal, TODAY)
+        result = forecast(goal, goal.current_amount_paise, TODAY)
 
         self.assertFalse(result.is_planned_pace)
         self.assertEqual(result.monthly_paise, 2_000)
@@ -63,7 +64,7 @@ class ForecastTest(unittest.TestCase):
         goal = make_goal(saved=500)
         goal.contributions = contributions(m2030_01=500)
 
-        self.assertIsNone(forecast(goal, TODAY).reached_by)
+        self.assertIsNone(forecast(goal, goal.current_amount_paise, TODAY).reached_by)
 
 
 class ContributeTest(unittest.TestCase):

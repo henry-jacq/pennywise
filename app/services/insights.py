@@ -3,11 +3,10 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.months import month_bounds, month_of
-from app.models import AllocationPlan, BillingCycle, CycleStatus, Goal, PlanStatus, Subscription
+from app.models import AllocationPlan, BillingCycle, CycleStatus, PlanStatus, Subscription
 from app.services.alerts import Alert, payment_alerts
 from app.services.assigning import money_to_assign
 from app.services.billing import add_months
@@ -17,8 +16,9 @@ from app.services.closing import (
     is_category_spending,
     summarise_month,
 )
-from app.services.goals import GoalForecast, forecast
+from app.services.goals import GoalProgress
 from app.services.planning import find_plan
+from app.services.savings import Savings, goal_progress, purchase_goals, savings_overview
 from app.services.transactions import transactions_in
 
 # Only the biggest changes are worth reading.
@@ -35,7 +35,7 @@ class CategoryChange:
 
 @dataclass
 class MonthInsights:
-    """Amounts are in paise. Goals and payments are as they are today."""
+    """Amounts are in paise. Goals, savings and payments are as they are today."""
 
     month: str
     is_closed: bool
@@ -43,7 +43,8 @@ class MonthInsights:
     planned: int
     previous_month: str
     changes: list[CategoryChange]
-    goals: list[tuple[Goal, GoalForecast]]
+    goals: list[GoalProgress]
+    savings: Savings
     large_payments: list[BillingCycle]
     unpaid_count: int
     short_envelopes: list[EnvelopeResult]
@@ -52,13 +53,14 @@ class MonthInsights:
 
 @dataclass
 class Dashboard:
-    """Where things stand today. The amounts are None when the month has no saved plan."""
+    """Where things stand today. The first amounts are None when the month has no saved plan."""
 
     month: str
     spent: int | None
     planned: int | None
     alerts: list[Alert]
-    goals: list[tuple[Goal, GoalForecast]]
+    goals: list[GoalProgress]
+    savings: Savings
     large_payments: list[BillingCycle]
     to_assign: int
 
@@ -72,7 +74,8 @@ def build_dashboard(
         spent=None,
         planned=None,
         alerts=payment_alerts(subscriptions, today),
-        goals=_goal_progress(session, today),
+        goals=purchase_goals(goal_progress(session, today)),
+        savings=savings_overview(session, today),
         large_payments=large_payments(
             subscriptions, today, add_months(month_bounds(month)[1], MONTHS_AHEAD)
         ),
@@ -102,7 +105,8 @@ def month_insights(
         planned=sum(category.planned for category in summary.categories),
         previous_month=previous_month,
         changes=_changes(summary, _actual_by_category(session, previous_month, subscriptions)),
-        goals=_goal_progress(session, today),
+        goals=purchase_goals(goal_progress(session, today)),
+        savings=savings_overview(session, today),
         large_payments=large_payments(subscriptions, end, add_months(end, MONTHS_AHEAD)),
         unpaid_count=len(summary.unpaid),
         short_envelopes=[
@@ -124,11 +128,6 @@ def large_payments(
         if cycle.status == CycleStatus.upcoming and start <= cycle.due_date < end
     ]
     return sorted(cycles, key=lambda cycle: cycle.due_date)
-
-
-def _goal_progress(session: Session, today: date) -> list[tuple[Goal, GoalForecast]]:
-    goals = session.scalars(select(Goal).where(Goal.is_active).order_by(Goal.priority, Goal.name))
-    return [(goal, forecast(goal, today)) for goal in goals]
 
 
 def _actual_by_category(

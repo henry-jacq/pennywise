@@ -4,14 +4,13 @@ from datetime import date
 from typing import Annotated
 
 import typer
-from sqlalchemy import select
 
 from app.cli.options import check_month
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.months import month_of
-from app.models import Goal
 from app.reports.graphs import amount_graph, goal_graph, month_graph
+from app.services.savings import goal_progress
 from app.services.subscriptions import synced_subscriptions
 from app.services.trends import month_totals, spending_by_category
 
@@ -49,6 +48,5 @@ def graph_categories(
 @graph_app.command("goals")
 def graph_goals() -> None:
     """Show how far along each goal is."""
-    query = select(Goal).where(Goal.is_active).order_by(Goal.priority, Goal.name)
     with SessionLocal() as session:
-        typer.echo(goal_graph(list(session.scalars(query))) or "No goals yet.")
+        typer.echo(goal_graph(goal_progress(session, date.today())) or "No goals yet.")

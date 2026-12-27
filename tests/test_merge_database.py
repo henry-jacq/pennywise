@@ -9,6 +9,8 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.models import (
+    Account,
+    AccountType,
     AllocationPlan,
     BillingCycle,
     CategoryKind,
@@ -16,6 +18,7 @@ from app.models import (
     Envelope,
     ExpenseCategory,
     Goal,
+    GoalKind,
     Transaction,
 )
 from app.schemas import PlanFile, TransactionCreate
@@ -25,6 +28,7 @@ from app.services.closing import close_month, plan_to_close, summarise_month
 from app.services.goals import contribute
 from app.services.lookup import find_by_name
 from app.services.planning import build_plan, line_name, load_plan_file, save_plan
+from app.services.savings import link_goal, record_transfer
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscription, synced_subscriptions
 from app.services.sync import Shared, compare, latest, read_versions, sync
@@ -223,6 +227,29 @@ class MergeTest(DatabaseTestCase):
         self.assertEqual(contribution.assignment.goal, fund)
         self.assertEqual(contribution.assignment.amount_paise, 10_000)
         self.assertEqual(repairs.current_balance_paise, 20_000 + 20_000)
+
+    def test_transfers_of_both_devices_keep_their_goal_entries(self):
+        def invest(amount: str) -> None:
+            entry = TransactionCreate(
+                amount=amount, date=TODAY, account="Example Bank", to_account="Fund"
+            )
+            record_transfer(self.session, build_transaction(self.session, entry))
+            self.session.flush()
+
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        goal.kind = GoalKind.investment
+        fund = Account(name="Fund", type=AccountType.broker)
+        self.session.add(fund)
+        link_goal(self.session, goal, fund)
+        self.sync("laptop")
+
+        self.on_phone(lambda: invest("20"))
+        self.spend("5", "laptop")
+        invest("10")
+        self.sync("laptop")
+
+        entries = {c.amount_paise: c.transaction.amount_paise for c in goal.contributions}
+        self.assertEqual(entries, {1_000: 1_000, 2_000: 2_000})
 
     def test_every_device_makes_the_same_merge(self):
         self.on_phone(lambda: self.spend("20", "phone"))

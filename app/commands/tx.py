@@ -19,6 +19,7 @@ from app.models import (
 from app.schemas import TransactionCreate
 from app.reports.text import describe_transaction
 from app.services.closing import require_open_months
+from app.services.savings import record_transfer
 from app.services.subscriptions import synced_subscriptions
 from app.services.transactions import (
     build_transaction,
@@ -74,8 +75,10 @@ def tx_add(
         cycle = _ask_for_payment(session, transaction) if may_be_subscription else None
         if cycle:
             settle_cycle(cycle, transaction)
-        session.add(transaction)
+        goals = [entry.goal.name for entry in record_transfer(session, transaction)]
     typer.echo(f"Saved {format_inr(entry.amount)} on {entry.date}.")
+    for goal in goals:
+        typer.echo(f"This also counts for your goal {goal}.")
 
 
 @tx_app.command("list")
@@ -93,7 +96,7 @@ def tx_list(
 @tx_app.command("delete")
 @show_problems()
 def tx_delete(number: Annotated[int, typer.Argument(help="Number shown by tx list.")]) -> None:
-    """Delete one transaction. A subscription payment becomes unpaid again."""
+    """Delete one transaction. What it changed, such as a paid subscription, is undone too."""
     with SessionLocal.begin() as session:
         transaction = session.get(Transaction, number)
         if transaction is None:

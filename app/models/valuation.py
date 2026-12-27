@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Optional
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, ForeignKey, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, Date, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, TimestampMixin, fk
@@ -17,6 +18,8 @@ class Valuation(TimestampMixin, Base):
     account_id: Mapped[int] = mapped_column(ForeignKey(fk("accounts.id")), index=True)
     valued_on: Mapped[date] = mapped_column(Date)
     value_paise: Mapped[int] = mapped_column(BigInteger)
+    # Why the value changed. Empty for values recorded before notes existed.
+    note: Mapped[Optional[str]] = mapped_column(Text)
 
     account: Mapped["Account"] = relationship()
 

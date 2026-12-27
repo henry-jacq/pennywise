@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from app.models import BillingCycle, Envelope, Goal, LapseImpact, Subscription
+from app.models import Account, BillingCycle, Envelope, Goal, LapseImpact, Subscription
 from app.reports.email_html import alert_html, month_html, text_html
 from app.reports.text import (
     alert_report,
@@ -9,11 +9,14 @@ from app.reports.text import (
     month_email_text,
     month_report,
     next_steps,
+    savings_text,
 )
+from app.services.accounts import Holding, ValueEdit
 from app.services.alerts import Alert
 from app.services.closing import CategoryResult, EnvelopeResult, MonthSummary
-from app.services.goals import GoalForecast
+from app.services.goals import GoalProgress
 from app.services.insights import CategoryChange, Dashboard, MonthInsights
+from app.services.savings import Asset, Savings
 
 TODAY = date(2030, 1, 15)
 RED = "#b42318"
@@ -47,6 +50,7 @@ def make_insights(**changes) -> MonthInsights:
         "previous_month": "2029-12",
         "changes": [],
         "goals": [],
+        "savings": Savings([], []),
         "large_payments": [],
         "unpaid_count": 0,
         "short_envelopes": [],
@@ -144,7 +148,8 @@ class MonthInsightsTest(unittest.TestCase):
         cycle.subscription = Subscription(name="Insurance")
         insights = make_insights(
             changes=[CategoryChange("Food", 5_000), CategoryChange("Fuel", -2_000)],
-            goals=[(goal, GoalForecast(1_000, False, date(2031, 3, 1)))],
+            goals=[GoalProgress(goal, 25_000, 1_000, False, date(2031, 3, 1))],
+            savings=Savings([], [Asset("Fund", 90_000, None, None)]),
             large_payments=[cycle],
         )
         text = month_email_text(make_summary(), insights)
@@ -155,6 +160,8 @@ class MonthInsightsTest(unittest.TestCase):
             "Compared with December 2029",
             "₹50.00 more",
             "₹20.00 less",
+            "Savings and investments",
+            "₹900.00",
             "25%, reached by Mar 2031",
             "₹99.50 on 10 February 2030",
             "pennywise close 2030-01",
@@ -226,23 +233,77 @@ class DashboardTextTest(unittest.TestCase):
             spent=40_000,
             planned=50_000,
             alerts=[make_alert(TODAY)],
-            goals=[(goal, GoalForecast(1_000, False, date(2031, 3, 1)))],
+            goals=[GoalProgress(goal, 25_000, 1_000, False, date(2031, 3, 1))],
+            savings=Savings([], [Asset("Fund", 90_000, None, None)]),
             large_payments=[],
             to_assign=5_000,
         )
         text = dashboard_text(dashboard, TODAY)
 
-        for expected in ("January 2030 so far", "₹100.00 is left", "Total due", "25%", "₹50.00 is left over"):
+        for expected in (
+            "January 2030 so far",
+            "₹100.00 is left",
+            "Total due",
+            "25%",
+            "₹900.00",
+            "₹50.00 is left over",
+        ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
         self.assertNotIn("Large payments", text)
 
     def test_empty_database_says_what_to_do(self):
-        text = dashboard_text(Dashboard("2030-01", None, None, [], [], [], to_assign=0), TODAY)
+        nothing = Dashboard("2030-01", None, None, [], [], Savings([], []), [], to_assign=0)
+        text = dashboard_text(nothing, TODAY)
 
         self.assertIn("pennywise plan save FILE", text)
         self.assertIn("Nothing needs attention.", text)
         self.assertNotIn("Money to assign", text)
+
+
+def make_progress(name: str, saved: int) -> GoalProgress:
+    goal = Goal(name=name, target_amount_paise=100_000)
+    return GoalProgress(goal, saved, 1_000, False, date(2031, 3, 1))
+
+
+def make_holding(value: int = 115_000, note: str | None = "Market went up") -> Holding:
+    return Holding(Account(name="Fund"), value, [ValueEdit(TODAY, 100_000, 115_000, note)])
+
+
+class SavingsTextTest(unittest.TestCase):
+    def test_savings_and_investments_are_listed_and_added_up(self):
+        fund = Asset("Fund", 115_000, make_holding(), make_progress("Shares", 115_000))
+        text = savings_text(Savings([make_progress("Reserve", 25_000)], [fund]))
+
+        for expected in (
+            "25% of ₹1,000.00, reached by Mar 2031",
+            "edited 2030-01-15  +₹150.00 (+15%)  Market went up",
+            "for Shares: 115% of ₹1,000.00, reached",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+        self.assertEqual(text.splitlines()[-1].split(), ["Total", "₹1,400.00"])
+
+    def test_possible_double_counting_is_pointed_out_once(self):
+        goals = [Asset(n, 1, None, make_progress(n, 1)) for n in ("Gold", "Shares")]
+        free = Asset("Fund", 115_000, make_holding(note=None), None)
+
+        text = savings_text(Savings([], [free, *goals]))
+
+        self.assertEqual(text.count("pennywise goal edit"), 1)
+        self.assertIn('"Gold" --account "Fund"', text)
+        self.assertNotIn("pennywise goal edit", savings_text(Savings([], goals)))
+
+    def test_nothing_yet(self):
+        self.assertEqual(savings_text(Savings([], [])), "No savings or investments yet.")
+
+    def test_reports_show_the_last_edit_of_an_investment(self):
+        fund = Asset("Fund", 115_000, make_holding(), None)
+        insights = make_insights(savings=Savings([], [fund]))
+        expected = "₹1,150.00, last edit +15%"
+
+        self.assertIn(expected, month_email_text(make_summary(), insights))
+        self.assertIn(expected, month_html("2030-01", make_summary(), insights))
 
 
 class OtherTextTest(unittest.TestCase):

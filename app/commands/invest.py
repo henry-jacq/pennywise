@@ -10,8 +10,8 @@ from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import Account
-from app.reports.text import describe_gain
-from app.services.accounts import holdings, record_value
+from app.reports.text import describe_edit
+from app.services.accounts import find_holding, holdings, record_value
 from app.services.lookup import find_by_name
 
 invest_app = typer.Typer(
@@ -21,22 +21,15 @@ invest_app = typer.Typer(
 
 @invest_app.command("list")
 def invest_list() -> None:
-    """Show what you put in, what it is worth now and what you gained."""
+    """Show what each investment is worth, and the last edit of its value."""
     with SessionLocal() as session:
-        found = holdings(session)
-        typer.echo(f"{'Investment':<20} {'Put in':>14} {'Worth':>14}  Gain")
+        found = [holding for holding in holdings(session) if holding.account.is_active]
         for holding in found:
-            put_in, value = format_inr(holding.put_in), format_inr(holding.value)
-            valued = f"valued {holding.valued_on}" if holding.valued_on else "no value recorded"
-            typer.echo(
-                f"{holding.account.name:<20} {put_in:>14} {value:>14}"
-                f"  {describe_gain(holding.put_in, holding.value)}, {valued}"
-            )
-    put_in, value = sum(h.put_in for h in found), sum(h.value for h in found)
-    typer.echo(
-        f"{'Total':<20} {format_inr(put_in):>14} {format_inr(value):>14}"
-        f"  {describe_gain(put_in, value)}"
-    )
+            line = f"{holding.account.name:<20} {format_inr(holding.value):>14}"
+            if holding.edits:
+                line += f"  edited {describe_edit(holding.edits[-1])}"
+            typer.echo(line)
+    typer.echo(f"{'Total':<20} {format_inr(sum(holding.value for holding in found)):>14}")
     typer.echo('To invest more: pennywise tx add AMOUNT --to "NAME" --account "YOUR BANK"')
 
 
@@ -48,10 +41,25 @@ def invest_value(
         int,
         typer.Argument(parser=parse_amount_or_zero, metavar="RUPEES", help="What it is worth."),
     ],
+    note: Annotated[
+        str, typer.Option(prompt="Why did it change?", help="Why the value changed.")
+    ],
     on: PastDate = None,
 ) -> None:
-    """Record what an investment is worth, as shown by your broker."""
+    """Change what an investment is worth, and say why."""
     day = on.date() if on else date.today()
     with SessionLocal.begin() as session:
-        record_value(session, find_by_name(session, Account, name), value, day)
+        record_value(session, find_by_name(session, Account, name), value, day, note)
     typer.echo(f"Saved: {name} was worth {format_inr(value)} on {day}.")
+
+
+@invest_app.command("history")
+@show_problems()
+def invest_history(name: str) -> None:
+    """Show every edit of an investment's value and why it was made, newest first."""
+    with SessionLocal() as session:
+        holding = find_holding(session, find_by_name(session, Account, name))
+        for edit in reversed(holding.edits):
+            typer.echo(f"{format_inr(edit.value):>14}  {describe_edit(edit)}")
+    if not holding.edits:
+        typer.echo(f'No edits yet. Add one with: pennywise invest value "{name}" RUPEES')

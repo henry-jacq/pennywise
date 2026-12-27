@@ -6,11 +6,13 @@ from datetime import date
 
 from app.core.money import format_inr
 from app.core.months import month_bounds
-from app.models import BillingCycle, Goal, LapseImpact, Transaction, TxnDirection
+from app.models import BillingCycle, LapseImpact, Transaction, TxnDirection
+from app.services.accounts import ValueEdit
 from app.services.alerts import Alert
 from app.services.closing import MonthSummary
-from app.services.goals import GoalForecast
+from app.services.goals import GoalProgress
 from app.services.insights import Dashboard, MonthInsights
+from app.services.savings import Asset, Savings
 
 LAPSE_NOTES = {
     LapseImpact.data_loss: "you lose data",
@@ -117,15 +119,47 @@ def insight_blocks(insights: MonthInsights) -> list[Block]:
         f"Compared with {month_name(insights.previous_month)}",
         [(change.name, _describe_change(change.difference)) for change in insights.changes],
     )
-    blocks = [changes, _goal_block(insights.goals), _payment_block(insights.large_payments)]
+    blocks = [
+        changes,
+        _savings_block(insights.savings),
+        _goal_block(insights.goals),
+        _payment_block(insights.large_payments),
+    ]
     return [block for block in blocks if block.lines]
 
 
-def _goal_block(goals: list[tuple[Goal, GoalForecast]]) -> Block:
+def _goal_block(goals: list[GoalProgress]) -> Block:
+    return Block("Goal progress", [(p.goal.name, f"{p.percent}%, {goal_eta(p)}") for p in goals])
+
+
+def _savings_block(savings: Savings) -> Block:
     lines = [
-        (goal.name, f"{goal_percent(goal)}%, {goal_eta(goal, result)}") for goal, result in goals
+        (p.goal.name, f"{format_inr(p.saved)}, {_share_of_goal(p)}") for p in savings.set_aside
     ]
-    return Block("Goal progress", lines)
+    lines += [(asset.name, _describe_asset(asset)) for asset in savings.assets]
+    if len(lines) > 1:
+        lines.append(("Total", format_inr(savings.total)))
+    return Block("Savings and investments", lines)
+
+
+def _describe_asset(asset: Asset) -> str:
+    details = format_inr(asset.value)
+    if asset.holding and asset.holding.edits:
+        edit = asset.holding.edits[-1]
+        percent = signed_percent(edit.value, edit.before)
+        details += f", last edit {percent}" if percent else ""
+    if asset.progress:
+        details += f", {_share_of_goal(asset.progress)}"
+    return details
+
+
+def _share_of_goal(progress: GoalProgress) -> str:
+    return f"{progress.percent}% of its goal, {goal_eta(progress)}"
+
+
+def _of_target(progress: GoalProgress) -> str:
+    target = format_inr(progress.goal.target_amount_paise)
+    return f"{progress.percent}% of {target}, {goal_eta(progress)}"
 
 
 def _payment_block(cycles: list[BillingCycle]) -> Block:
@@ -193,9 +227,12 @@ def dashboard_text(dashboard: Dashboard, today: date) -> str:
         f"{month_name(dashboard.month)} so far\n{_month_so_far(dashboard)}",
         f"Payments that need attention\n{alerts}",
     ]
-    for block in (_goal_block(dashboard.goals), _payment_block(dashboard.large_payments)):
-        if block.lines:
-            blocks.append(_block_text(block))
+    details = [
+        _savings_block(dashboard.savings),
+        _goal_block(dashboard.goals),
+        _payment_block(dashboard.large_payments),
+    ]
+    blocks += [_block_text(block) for block in details if block.lines]
     if dashboard.to_assign > 0:
         amount = format_inr(dashboard.to_assign)
         blocks.append(f"Money to assign\n{amount} is left over. See: pennywise assign")
@@ -212,6 +249,54 @@ def _block_text(block: Block) -> str:
     return "\n".join([block.title, *(f"{name:<30}{details}" for name, details in block.lines)])
 
 
+def savings_text(savings: Savings) -> str:
+    blocks = []
+    if savings.set_aside:
+        lines = [_amount_line(p.goal.name, p.saved, _of_target(p)) for p in savings.set_aside]
+        blocks.append("\n".join(["Savings", *lines]))
+    if savings.assets:
+        lines = [line for asset in savings.assets for line in _asset_lines(asset)]
+        blocks.append("\n".join(["Investments", *lines]))
+    if not blocks:
+        return "No savings or investments yet."
+    blocks.append(_amount_line("Total", savings.total))
+    return "\n\n".join([*blocks, *_link_hint(savings)])
+
+
+def _link_hint(savings: Savings) -> list[str]:
+    """A goal and an account that may be the same money, which then counts twice in the total."""
+    goals = [asset.name for asset in savings.assets if asset.holding is None]
+    accounts = [asset.name for asset in savings.assets if asset.holding and not asset.progress]
+    if not goals or not accounts:
+        return []
+    return [
+        "Is the money of a goal kept in one of the accounts above? Link them, so it counts once:\n"
+        f'pennywise goal edit "{goals[0]}" --account "{accounts[0]}"'
+    ]
+
+
+def _asset_lines(asset: Asset) -> list[str]:
+    """An investment with its last edit, and below it the goal it is meant for."""
+    if asset.holding is None:
+        return [_amount_line(asset.name, asset.value, _of_target(asset.progress))]
+    edits = asset.holding.edits
+    last_edit = f"edited {describe_edit(edits[-1])}" if edits else ""
+    lines = [_amount_line(asset.name, asset.value, last_edit)]
+    if asset.progress:
+        lines.append(f"  for {asset.progress.goal.name}: {_of_target(asset.progress)}")
+    return lines
+
+
+def _amount_line(name: str, amount: int, details: str = "") -> str:
+    return f"{name:<30}{format_inr(amount):>15}  {details}".rstrip()
+
+
+def describe_edit(edit: ValueEdit) -> str:
+    """When the value was changed, by how much and why."""
+    details = f"{edit.day}  {signed_change(edit.value, edit.before)}"
+    return f"{details}  {edit.note}" if edit.note else details
+
+
 def alert_report(alerts: list[Alert], today: date) -> str:
     if not alerts:
         return ""
@@ -224,18 +309,15 @@ def total_due(alerts: list[Alert]) -> int:
     return sum(alert.cycle.expected_amount_paise for alert in alerts)
 
 
-def goal_percent(goal: Goal) -> int:
-    return goal.current_amount_paise * 100 // goal.target_amount_paise
-
-
-def goal_eta(goal: Goal, result: GoalForecast) -> str:
-    if goal.remaining_paise == 0:
+def goal_eta(progress: GoalProgress) -> str:
+    if progress.is_reached:
         return "reached"
-    if result.reached_by is None:
+    if progress.reached_by is None:
         return "not getting closer"
-    eta = f"reached by {result.reached_by:%b %Y}"
-    if goal.target_date and result.reached_by > goal.target_date:
-        return f"{eta}, later than your target of {goal.target_date:%b %Y}"
+    eta = f"reached by {progress.reached_by:%b %Y}"
+    target_date = progress.goal.target_date
+    if target_date and progress.reached_by > target_date:
+        return f"{eta}, later than your target of {target_date:%b %Y}"
     return eta
 
 
@@ -263,10 +345,20 @@ def transaction_target(transaction: Transaction) -> str:
     return transaction.category.name
 
 
-def describe_gain(put_in: int, value: int) -> str:
-    gain = value - put_in
-    percent = f" ({gain * 100 / put_in:+.1f}%)" if put_in > 0 else ""
-    return f"{'+' if gain > 0 else ''}{format_inr(gain)}{percent}"
+def signed_percent(now: int, before: int) -> str:
+    """Such as +12% or -5%. Empty when there is nothing to compare with."""
+    if before <= 0:
+        return ""
+    percent = round((now - before) * 100 / before)
+    return f"{percent:+d}%" if percent else "0%"
+
+
+def signed_change(now: int, before: int) -> str:
+    """Such as +₹120.00 (+12%)."""
+    change = now - before
+    amount = f"{'+' if change > 0 else ''}{format_inr(change)}"
+    percent = signed_percent(now, before)
+    return f"{amount} ({percent})" if percent else amount
 
 
 def month_name(month: str) -> str:

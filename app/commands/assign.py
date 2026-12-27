@@ -11,7 +11,7 @@ from app.cli.options import parse_amount
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
-from app.models import Assignment, Envelope, Goal
+from app.models import Account, Assignment, Envelope, Goal
 from app.services.assigning import assign, money_to_assign, undo_assignment
 from app.services.lookup import find_by_name
 
@@ -24,12 +24,16 @@ def assign_money(
     ] = None,
     goal: Annotated[str | None, typer.Option(help="The goal that gets it.")] = None,
     envelope: Annotated[str | None, typer.Option(help="The envelope that gets it.")] = None,
+    account: Annotated[
+        str | None,
+        typer.Option(help="Where the money comes from, for a goal linked to an account."),
+    ] = None,
     undo: Annotated[int | None, typer.Option(help="Number of an assignment to undo.")] = None,
 ) -> None:
     """Give left over money to a goal or envelope. Without options, show what is left."""
-    if undo is not None and (amount, goal, envelope) != (None, None, None):
+    if undo is not None and any((amount, goal, envelope, account)):
         raise ValueError("--undo is used on its own")
-    if undo is None and amount is None and (goal or envelope):
+    if undo is None and amount is None and (goal or envelope or account):
         raise ValueError("give the amount too, such as: pennywise assign 500 --goal NAME")
     if amount is not None and bool(goal) == bool(envelope):
         raise ValueError("give one of --goal or --envelope")
@@ -39,7 +43,8 @@ def assign_money(
             _undo(session, undo)
         elif amount is not None:
             model, name = (Goal, goal) if goal else (Envelope, envelope)
-            assign(session, amount, find_by_name(session, model, name), date.today())
+            source = find_by_name(session, Account, account) if account else None
+            assign(session, amount, find_by_name(session, model, name), date.today(), source)
             typer.echo(f"{name} got {format_inr(amount)}.")
         else:
             _show_assignments(session)

@@ -8,15 +8,26 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.models import Account, AccountType, Goal, Subscription, Transaction
+from app.models import (
+    Account,
+    AccountType,
+    Goal,
+    GoalContribution,
+    GoalKind,
+    Subscription,
+    Transaction,
+)
+from app.schemas import TransactionCreate
+from app.services.accounts import find_holding, record_value
 from app.services.billing import next_open_cycle
 from app.services.goals import contribute
 from app.services.lookup import find_by_name
 from app.services.planning import build_plan, load_plan_file, save_plan
+from app.services.savings import link_goal, record_transfer
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscriptions
 from app.services.tags import add_tags
-from app.services.transactions import pay_cycle
+from app.services.transactions import build_transaction, pay_cycle
 from app.services.transfer import clear_data, export_data, import_data, read_file, write_file
 from tests.database import DatabaseTestCase
 
@@ -56,6 +67,31 @@ class TransferTest(DatabaseTestCase):
 
         self.assertEqual(export_data(self.session), before)
         self.assertEqual(added, sum(len(rows) for rows in before.model_dump().values()))
+
+    def test_linked_goal_and_its_value_come_back(self):
+        seed(self.session, load_seed_file(ROOT / "seed.example.toml"))
+        fund = Account(name="Fund", type=AccountType.broker)
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        goal.kind = GoalKind.investment
+        self.session.add(fund)
+        link_goal(self.session, goal, fund)
+        entry = TransactionCreate(
+            amount="100", date=TODAY, account="Example Bank", to_account="Fund"
+        )
+        record_transfer(self.session, build_transaction(self.session, entry))
+        self.session.flush()
+        record_value(self.session, fund, 12_000, TODAY, "Market went up")
+        data = export_data(self.session)
+        self.clear()
+
+        import_data(self.session, data)
+
+        fund = find_by_name(self.session, Account, "Fund")
+        [edit] = find_holding(self.session, fund).edits
+        self.assertEqual((edit.value, edit.note), (12_000, "Market went up"))
+        self.assertEqual(find_by_name(self.session, Goal, "Rainy day fund").account, fund)
+        [contribution] = self.session.scalars(select(GoalContribution))
+        self.assertEqual(contribution.transaction.counter_account, fund)
 
     def test_new_rows_get_free_ids_after_an_import(self):
         self.fill()

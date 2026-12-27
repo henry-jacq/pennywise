@@ -1,8 +1,7 @@
 """Bar graphs made of text, for the terminal and plain emails."""
 
 from app.core.money import format_inr
-from app.models import Goal
-from app.reports.text import goal_percent
+from app.services.goals import GoalProgress
 from app.services.trends import MonthTotal
 
 WIDTH = 30
@@ -23,11 +22,8 @@ def month_graph(totals: list[MonthTotal]) -> str:
     return amount_graph(rows)
 
 
-def goal_graph(goals: list[Goal]) -> str:
-    return "\n".join(
-        f"{goal.name:<20} {_bar(goal_percent(goal), 100)} {goal_percent(goal):>4}%"
-        for goal in goals
-    )
+def goal_graph(goals: list[GoalProgress]) -> str:
+    return "\n".join(f"{p.goal.name:<20} {_bar(p.percent, 100)} {p.percent:>4}%" for p in goals)
 
 
 def _bar(value: int, full: int) -> str:

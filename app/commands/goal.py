@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Annotated
 
 import typer
-from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.cli.options import (
     Active,
@@ -17,12 +17,13 @@ from app.cli.options import (
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
-from app.models import Goal
-from app.reports.text import goal_eta, goal_percent
+from app.models import Account, Goal
+from app.reports.text import goal_eta
 from app.services.closing import require_open_month
 from app.services.editing import change
-from app.services.goals import GoalForecast, contribute, forecast
+from app.services.goals import GoalProgress, contribute
 from app.services.lookup import find_by_name
+from app.services.savings import goal_progress, link_goal, purchase_goals, unlink_goal
 
 goal_app = typer.Typer(no_args_is_help=True, help="Track savings goals.")
 
@@ -43,12 +44,14 @@ def goal_withdraw(name: str, amount: PaidAmount, on: PastDate = None) -> None:
 
 @goal_app.command("list")
 def goal_list() -> None:
-    """Show each goal and when it is reached at your actual pace."""
-    today = date.today()
-    query = select(Goal).where(Goal.is_active).order_by(Goal.priority, Goal.name)
+    """Show each thing you save up for, and when it is reached at your actual pace."""
     with SessionLocal() as session:
-        for goal in session.scalars(query):
-            _print_goal(goal, forecast(goal, today))
+        goals = purchase_goals(goal_progress(session, date.today()))
+        for progress in goals:
+            _print_goal(progress)
+    if not goals:
+        typer.echo("You are not saving up for anything to buy.")
+    typer.echo("Savings and investments have their own list: pennywise savings")
 
 
 @goal_app.command("edit")
@@ -68,21 +71,39 @@ def goal_edit(
     ] = None,
     priority: Annotated[int | None, typer.Option(help="Lower numbers are shown first.")] = None,
     active: Active = None,
+    account: Annotated[
+        str | None,
+        typer.Option(help="Link an investment goal to the broker account it is kept in."),
+    ] = None,
+    unlink: Annotated[
+        bool, typer.Option("--unlink", help="Take the link off. The goal keeps its value.")
+    ] = False,
 ) -> None:
-    """Change a goal. The money saved in it stays the same."""
+    """Change a goal. A linked goal holds what its account is worth."""
+    if account and unlink:
+        raise ValueError("give one of --account or --unlink")
+    details = {
+        "name": new_name,
+        "target_amount_paise": target,
+        "monthly_contribution_paise": monthly,
+        "target_date": by.date() if by else None,
+        "priority": priority,
+        "is_active": active,
+    }
+    changes_link = bool(account or unlink)
     with SessionLocal.begin() as session:
-        change(
-            session,
-            Goal,
-            name,
-            name=new_name,
-            target_amount_paise=target,
-            monthly_contribution_paise=monthly,
-            target_date=by.date() if by else None,
-            priority=priority,
-            is_active=active,
-        )
+        if changes_link:
+            _change_link(session, find_by_name(session, Goal, name), account)
+        if not changes_link or any(value is not None for value in details.values()):
+            change(session, Goal, name, **details)
     typer.echo("Saved.")
+
+
+def _change_link(session: Session, goal: Goal, account: str | None) -> None:
+    if account:
+        link_goal(session, goal, find_by_name(session, Account, account))
+    else:
+        unlink_goal(session, goal)
 
 
 def _change_goal(name: str, amount_paise: int, day: date) -> None:
@@ -94,9 +115,10 @@ def _change_goal(name: str, amount_paise: int, day: date) -> None:
     typer.echo(f"{name}: {format_inr(saved)} of {format_inr(target)}.")
 
 
-def _print_goal(goal: Goal, result: GoalForecast) -> None:
-    saved, target = format_inr(goal.current_amount_paise), format_inr(goal.target_amount_paise)
-    typer.echo(f"{goal.name}: {saved} of {target} ({goal_percent(goal)}%)")
+def _print_goal(progress: GoalProgress) -> None:
+    saved, target = format_inr(progress.saved), format_inr(progress.goal.target_amount_paise)
+    typer.echo(f"{progress.goal.name}: {saved} of {target} ({progress.percent}%)")
 
-    source = "planned" if result.is_planned_pace else "actual"
-    typer.echo(f"  {format_inr(result.monthly_paise)} a month ({source}), {goal_eta(goal, result)}")
+    source = "planned" if progress.is_planned_pace else "actual"
+    monthly = format_inr(progress.monthly_paise)
+    typer.echo(f"  {monthly} a month ({source}), {goal_eta(progress)}")

@@ -14,6 +14,7 @@ from app.models import (
     CycleStatus,
     Envelope,
     ExpenseCategory,
+    GoalContribution,
     IncomeSource,
     Subscription,
     Transaction,
@@ -21,6 +22,7 @@ from app.models import (
 )
 from app.schemas import TransactionCreate
 from app.services.billing import add_months, mark_paid, mark_unpaid, next_open_cycle
+from app.services.goals import remove_contribution
 from app.services.lookup import find_by_name
 
 # How many days before its due date a payment is still recognised.
@@ -120,6 +122,14 @@ def transactions_in(session: Session, month: str) -> list[Transaction]:
 
 def delete_transaction(session: Session, transaction: Transaction) -> None:
     """Remove a transaction. The subscription payment it settled becomes unpaid again."""
+    query = select(GoalContribution).where(GoalContribution.transaction_id == transaction.id)
+    for contribution in session.scalars(query):
+        if contribution.assignment_id:
+            raise ValueError(
+                "this money was assigned. Take it back with: "
+                f"pennywise assign --undo {contribution.assignment_id}"
+            )
+        remove_contribution(session, contribution)
     cycle = transaction.billing_cycle
     if cycle:
         mark_unpaid(cycle)

@@ -12,11 +12,10 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.core.months import month_of
-from app.models import Account, Envelope, Goal, Subscription
+from app.models import Account, Envelope, Subscription
 from app.reports.text import (
-    describe_gain,
+    describe_edit,
     goal_eta,
-    goal_percent,
     long_date,
     month_name,
     month_notes,
@@ -24,13 +23,13 @@ from app.reports.text import (
     total_due,
     transaction_target,
 )
-from app.services.accounts import balances, holdings
+from app.services.accounts import account_values, holdings
 from app.services.billing import add_months, next_open_cycle
 from app.services.closing import summarise_month
 from app.services.envelopes import spent_since_close
-from app.services.goals import forecast
 from app.services.insights import build_dashboard
 from app.services.planning import find_plan
+from app.services.savings import goal_progress
 from app.services.subscriptions import RUNNING, synced_subscriptions
 from app.services.tags import tag_totals
 from app.services.transactions import transactions_in
@@ -191,14 +190,12 @@ def show_subscriptions(subscriptions: list[Subscription], today: date) -> None:
 
 def show_goals(session: Session, today: date) -> None:
     st.subheader("Goals")
-    query = select(Goal).where(Goal.is_active).order_by(Goal.priority, Goal.name)
-    for goal in session.scalars(query):
-        saved, target = format_inr(goal.current_amount_paise), format_inr(goal.target_amount_paise)
-        percent = goal_percent(goal)
+    for progress in goal_progress(session, today):
+        goal = progress.goal
+        saved, target = format_inr(progress.saved), format_inr(goal.target_amount_paise)
         st.progress(
-            min(percent, 100),
-            text=f"**{goal.name}** {percent}%: {saved} of {target}, "
-            f"{goal_eta(goal, forecast(goal, today))}",
+            max(0, min(progress.percent, 100)),
+            text=f"**{goal.name}** {progress.percent}%: {saved} of {target}, {goal_eta(progress)}",
         )
 
     st.subheader("Envelopes")
@@ -218,7 +215,7 @@ def show_goals(session: Session, today: date) -> None:
 
 
 def show_accounts(session: Session) -> None:
-    held = balances(session)
+    held = account_values(session)
     query = select(Account).where(Account.is_active).order_by(Account.type, Account.name)
     accounts = list(session.scalars(query))
     st.metric("All accounts", format_inr(sum(held[account.id] for account in accounts)))
@@ -239,12 +236,11 @@ def show_accounts(session: Session) -> None:
         [
             {
                 "Investment": holding.account.name,
-                "Put in": format_inr(holding.put_in),
-                "Worth": format_inr(holding.value),
-                "Gain": describe_gain(holding.put_in, holding.value),
-                "Valued on": long_date(holding.valued_on) if holding.valued_on else "never",
+                "Value": format_inr(holding.value),
+                "Last edit": describe_edit(holding.edits[-1]) if holding.edits else "",
             }
             for holding in holdings(session)
+            if holding.account.is_active
         ],
         "No accounts of the type broker yet.",
     )

@@ -8,16 +8,19 @@ A simple tool to track subscriptions, budgets, savings and spending.
 - Allocation validator: checks that allocations add up to the total income
 - Flexible income tracker: keeps flexible income out of the plan, to assign once the month is closed
 - One-off cost spreader: spreads a yearly payment, such as insurance, over the months it is for
-- Account balances and investments: what each account holds, and what your investments gained
+- Savings and investments: what they are worth now, with a note for each change of an investment's value
+- Account balances: what each account holds now
 - Tags and graphs: label transactions, and see your money as bars
 - Web page: the same numbers in your browser, on your computer only
-- Goal tracker: emergency fund target and other contributions
+- Goal tracker: how close you are to each goal, and when you reach it at your actual pace
 - Month-end summary: compares planned with actual, updates envelope balances and locks the month
 - Device sync: shares your data between devices through a folder, without a central server
 - Email reports: sends payment alerts and monthly summaries, by hand or on a schedule
 
 ## Changelog
 
+- **2026-12-27:** Added `savings`, `invest history`, notes for changed values and goals that follow an investment.
+  Update with `pennywise db init`.
 - **2026-12-27:** Added `web`, a page that shows everything in your browser. Update with `pennywise db init`.
 - **2026-12-27:** Added `assign` for money left over after a close, `tx add --months` to spread a cost, `account`,
   `invest`, `tag`, `graph`, `category`, `plan delete`, and `edit` for goals and envelopes.
@@ -42,7 +45,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 ## Notes
 
 - Accounts, categories, envelopes and goals are added with `db seed`. Commands can only change them
-- An investment's value is not looked up. You record what your broker shows
+- An investment's value is not looked up. You change it yourself and note why
 
 ## Setup
 
@@ -105,7 +108,8 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise subs edit "Magazine" --use 2` | Sets details for review and alerts. Also `--lapse`, `--remind` and `--grace` |
 | `pennywise dashboard` | This month so far, payments that need attention, goal progress and large payments ahead |
 | `pennywise dashboard 2026-11` | The summary email of a finished month, on screen |
-| `pennywise goal list` | Progress of each goal and when you reach it at your actual pace |
+| `pennywise goal list` | Things you save up to buy, and when you reach each at your actual pace |
+| `pennywise savings` | Your savings and investments, what they are worth together and how close their goals are |
 | `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
 | `pennywise db export` | Saves all data to a private file in your home folder |
 | `pennywise db import FILE` | Loads that file into an empty database |
@@ -127,11 +131,13 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise plan delete 2027-01` | Deletes the plan of a month that is not closed |
 | `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
 | `pennywise assign` | Money left over from closed months, and where you gave it |
-| `pennywise assign 500 --goal "Rainy day fund"` | Gives some of it to a goal. Use `--envelope` for an envelope, `--undo NUMBER` to take it back |
+| `pennywise assign 500 --goal "Rainy day fund"` | Gives some of it to a goal. Use `--envelope` for an envelope, `--undo NUMBER` to take it back. A linked goal also needs `--account`, where the money comes from |
 | `pennywise account list` | What each account holds now |
-| `pennywise account edit "Example Bank" --balance 9500` | Corrects what an account holds. Also `--name` and `--inactive` |
-| `pennywise invest list` | What you put into each broker account, its worth and your gain |
-| `pennywise invest value "Example Broker" 12500` | Records what an investment is worth. Option: `--on 2027-01-31` |
+| `pennywise account edit "Example Bank" --balance 9500` | Corrects what an account holds, except an investment. Also `--name` and `--inactive` |
+| `pennywise invest list` | What each investment is worth, and the last change of its value |
+| `pennywise invest value "Example Broker" 12500 --note "Market went up"` | Changes what an investment is worth. Option: `--on 2027-01-31` |
+| `pennywise invest history "Example Broker"` | Every change of its value, and why |
+| `pennywise goal edit "Index fund" --account "Example Broker"` | Links an investment goal to its account. `--unlink` takes the link off |
 | `pennywise category list` | Your spending categories. `category edit` changes one |
 | `pennywise goal edit "Rainy day fund" --target 20000` | Changes a goal. Also `--monthly`, `--by`, `--priority`, `--name` and `--inactive` |
 | `pennywise envelope edit "Repairs" --monthly 300` | Changes an envelope. Also `--target`, `--allow-negative`, `--name` and `--inactive` |
@@ -154,8 +160,11 @@ month cannot be changed or reopened.
 What a month leaves over is the income received, less spending and what went to envelopes and goals. Costs count
 per month here too, so just after a large yearly payment it can be more than your accounts hold.
 
-An investment is an account of the type `broker`. Put money in with `tx add --to`, and record its value from time
-to time. Money added after the last value counts at face value until you record a new one.
+An investment is an account of the type `broker` with one value. Put money in with `tx add --to`, which raises the
+value by that amount. When the value itself changes, set it with `invest value` and say why.
+
+A goal linked to an investment holds what the investment is worth, so it can also go down. Money you move to the
+account then counts for the goal by itself, so `goal add` is not needed.
 
 ## Monthly routine
 
@@ -176,6 +185,7 @@ to time. Money added after the last value counts at face value until you record 
 | Wrong plan | Correct the file and run `plan save` again |
 | Wrong goal amount | `goal withdraw` the same amount |
 | Money assigned to the wrong place | `assign --undo NUMBER`, until you close another month |
+| Wrong investment value | `invest value` again with the same `--on` date |
 | Account differs from your bank | Look for a missing entry, or set it with `account edit --balance` |
 | Wrong price | `subs price` again with the same `--from` date |
 | Paused or cancelled by accident | `subs resume` |

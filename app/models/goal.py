@@ -32,7 +32,12 @@ class Goal(TimestampMixin, Base):
     priority: Mapped[int] = mapped_column(Integer, default=100)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     notes: Mapped[Optional[str]] = mapped_column(Text)
+    # An investment kept in this account. The goal then holds what the account is worth.
+    account_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("accounts.id")), unique=True
+    )
 
+    account: Mapped[Optional["Account"]] = relationship()
     contributions: Mapped[List["GoalContribution"]] = relationship(
         back_populates="goal", cascade="all, delete-orphan"
     )
@@ -40,24 +45,6 @@ class Goal(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("target_amount_paise > 0", name="target_positive"),
     )
-
-    @property
-    def remaining_paise(self) -> int:
-        return max(self.target_amount_paise - self.current_amount_paise, 0)
-
-    def months_to_target(
-        self, observed_monthly_paise: Optional[int] = None
-    ) -> Optional[int]:
-        """ETA from the *observed* pace, falling back to the planned one."""
-        remaining = self.remaining_paise
-        if remaining == 0:
-            return 0
-        pace = observed_monthly_paise
-        if pace is None:
-            pace = self.monthly_contribution_paise
-        if pace <= 0:
-            return None
-        return -(-remaining // pace)
 
     def __repr__(self) -> str:
         return f"<Goal {self.name}>"

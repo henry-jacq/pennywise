@@ -2,7 +2,8 @@ import unittest
 
 from app.models import Goal
 from app.reports.graphs import WIDTH, amount_graph, goal_graph, month_graph
-from app.reports.text import describe_gain
+from app.reports.text import signed_change, signed_percent
+from app.services.goals import GoalProgress
 from app.services.trends import MonthTotal
 
 
@@ -23,17 +24,25 @@ class GraphTest(unittest.TestCase):
         self.assertEqual((received.count("█"), spent.count("█")), (WIDTH, WIDTH // 2))
 
     def test_goal_beyond_its_target_fills_the_bar(self):
-        goal = Goal(name="Bicycle", current_amount_paise=150, target_amount_paise=100)
+        goal = Goal(name="Bicycle", target_amount_paise=100)
+        graph = goal_graph([GoalProgress(goal, 150, 10, False, None)])
 
-        self.assertEqual(goal_graph([goal]).count("█"), WIDTH)
-        self.assertIn("150%", goal_graph([goal]))
+        self.assertEqual(graph.count("█"), WIDTH)
+        self.assertIn("150%", graph)
 
 
-class GainTest(unittest.TestCase):
-    def test_gain_loss_and_nothing_put_in(self):
-        self.assertEqual(describe_gain(100_000, 112_500), "+₹125.00 (+12.5%)")
-        self.assertEqual(describe_gain(100_000, 90_000), "-₹100.00 (-10.0%)")
-        self.assertEqual(describe_gain(0, 500), "+₹5.00")
+class SignedChangeTest(unittest.TestCase):
+    def test_sign_shows_the_direction(self):
+        self.assertEqual(signed_change(112_000, 100_000), "+₹120.00 (+12%)")
+        self.assertEqual(signed_change(90_000, 100_000), "-₹100.00 (-10%)")
+        self.assertEqual(signed_change(100_000, 100_000), "₹0.00 (0%)")
+
+    def test_nothing_to_compare_with_has_no_percentage(self):
+        self.assertEqual(signed_change(500, 0), "+₹5.00")
+        self.assertEqual(signed_percent(500, -100), "")
+
+    def test_tiny_change_has_no_sign(self):
+        self.assertEqual(signed_percent(100_001, 100_000), "0%")
 
 
 if __name__ == "__main__":

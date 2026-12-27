@@ -5,6 +5,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
+from sqlalchemy.orm import Session
+
 from app.core.months import month_of
 from app.models import Goal, GoalContribution
 from app.services.billing import add_months
@@ -14,14 +16,28 @@ PACE_MONTHS = 3
 
 
 @dataclass
-class GoalForecast:
+class GoalProgress:
+    """`saved` is what was added to the goal, or what its linked account is worth."""
+
+    goal: Goal
+    saved: int
     monthly_paise: int
     is_planned_pace: bool
     reached_by: date | None
 
+    @property
+    def percent(self) -> int:
+        return self.saved * 100 // self.goal.target_amount_paise
+
+    @property
+    def is_reached(self) -> bool:
+        return self.saved >= self.goal.target_amount_paise
+
 
 def contribute(goal: Goal, amount_paise: int, day: date) -> GoalContribution:
     """Add to a goal, or take out when the amount is negative."""
+    if goal.account:
+        raise ValueError(_transfer_hint(goal.name, goal.account.name, amount_paise))
     balance = goal.current_amount_paise + amount_paise
     if balance < 0:
         raise ValueError(f"{goal.name} does not hold that much")
@@ -31,26 +47,58 @@ def contribute(goal: Goal, amount_paise: int, day: date) -> GoalContribution:
     return contribution
 
 
+def remove_contribution(session: Session, contribution: GoalContribution) -> None:
+    """Take an entry back. A linked goal holds what its account is worth, so only the entry goes."""
+    goal = contribution.goal
+    if goal.account is None:
+        if goal.current_amount_paise < contribution.amount_paise:
+            raise ValueError(f"{goal.name} no longer holds that much")
+        goal.current_amount_paise -= contribution.amount_paise
+    session.delete(contribution)
+
+
 def observed_pace(contributions: Iterable[GoalContribution], today: date) -> int | None:
     """Average contribution over recent months, or None before the first one."""
+    this_month = month_of(today)
     by_month: Counter[str] = Counter()
     for contribution in contributions:
-        by_month[contribution.month] += contribution.amount_paise
+        if contribution.month <= this_month:
+            by_month[contribution.month] += contribution.amount_paise
     if not by_month:
         return None
 
     # This month only counts once something is added, as there is still time to do so.
-    skip = 0 if month_of(today) in by_month else 1
+    skip = 0 if this_month in by_month else 1
     recent = [month_of(add_months(today, -skip - offset)) for offset in range(PACE_MONTHS)]
     counted = [month for month in recent if month >= min(by_month)]
     return sum(by_month[month] for month in counted) // len(counted)
 
 
-def forecast(goal: Goal, today: date) -> GoalForecast:
+def forecast(goal: Goal, saved: int, today: date) -> GoalProgress:
+    """Uses the actual pace, or the planned one before the first contribution."""
     observed = observed_pace(goal.contributions, today)
-    months = goal.months_to_target(observed)
-    return GoalForecast(
-        monthly_paise=goal.monthly_contribution_paise if observed is None else observed,
+    pace = goal.monthly_contribution_paise if observed is None else observed
+    months = _months_until(goal.target_amount_paise - saved, pace)
+    return GoalProgress(
+        goal=goal,
+        saved=saved,
+        monthly_paise=pace,
         is_planned_pace=observed is None,
         reached_by=None if months is None else add_months(today.replace(day=1), months),
+    )
+
+
+def _months_until(missing: int, pace: int) -> int | None:
+    if missing <= 0:
+        return 0
+    if pace <= 0:
+        return None
+    return -(-missing // pace)  # rounded up
+
+
+def _transfer_hint(goal: str, account: str, amount_paise: int) -> str:
+    source, target = ("YOUR BANK", account) if amount_paise > 0 else (account, "YOUR BANK")
+    return (
+        f"{goal} is kept in {account}, so record the money that moved: "
+        f'pennywise tx add AMOUNT --to "{target}" --account "{source}"'
     )

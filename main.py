@@ -16,6 +16,7 @@ from app.commands.income import income_app
 from app.commands.invest import invest_app
 from app.commands.mail import mail_app
 from app.commands.plan import plan_app
+from app.commands.savings import savings
 from app.commands.subs import subs_app
 from app.commands.sync import sync_app
 from app.commands.tag import tag_app
@@ -39,6 +40,7 @@ cli.add_typer(graph_app, name="graph")
 cli.add_typer(mail_app, name="mail")
 cli.add_typer(sync_app, name="sync")
 cli.command("dashboard")(dashboard)
+cli.command("savings")(savings)
 cli.command("close")(close)
 cli.command("assign")(assign_money)
 cli.command("web")(web)

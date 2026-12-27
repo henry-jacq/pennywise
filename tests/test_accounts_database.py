@@ -1,8 +1,10 @@
 """Runs account balances, investments, tags, edits and trends against Postgres."""
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+
+from sqlalchemy import select
 
 from app.models import (
     Account,
@@ -12,9 +14,16 @@ from app.models import (
     Goal,
     PlanStatus,
     Transaction,
+    Valuation,
 )
 from app.schemas import TransactionCreate
-from app.services.accounts import balances, correct_balance, holdings, record_value
+from app.services.accounts import (
+    account_values,
+    balances,
+    correct_balance,
+    holdings,
+    record_value,
+)
 from app.services.editing import change
 from app.services.lookup import find_by_name
 from app.services.planning import (
@@ -77,38 +86,80 @@ class InvestmentTest(MoneyTestCase):
         self.session.add(self.fund)
         self.session.flush()
 
-    def test_without_a_value_nothing_is_gained(self):
+    def value(self, value: int, day: date, note: str = "Market moved") -> None:
+        record_value(self.session, self.fund, value, day, note)
+        self.session.flush()
+
+    def test_without_a_value_it_is_worth_what_was_put_in(self):
         [holding] = holdings(self.session)
 
-        self.assertEqual((holding.put_in, holding.gain, holding.valued_on), (100_000, 0, None))
+        self.assertEqual((holding.value, holding.edits), (100_000, []))
 
-    def test_money_added_later_is_not_a_gain(self):
+    def test_moved_money_changes_the_value_but_is_not_part_of_an_edit(self):
         self.add("500", to_account="Fund", account="Example Bank")
-        record_value(self.session, self.fund, 160_000, JANUARY)
+        self.session.flush()
+        self.value(160_000, JANUARY)
         self.add("200", day=date(2030, 1, 11), to_account="Fund", account="Example Bank")
         self.add("50", day=date(2030, 1, 12), to_account="Example Bank", account="Fund")
         self.session.flush()
+        self.value(150_000, date(2030, 1, 13), "Market fell")
 
         [holding] = holdings(self.session)
 
-        self.assertEqual(holding.put_in, 100_000 + 50_000 + 20_000 - 5_000)
-        self.assertEqual(holding.value, 160_000 + 20_000 - 5_000)
-        self.assertEqual(holding.gain, 10_000)
+        self.assertEqual(holding.value, 150_000)
+        self.assertEqual(
+            [(edit.before, edit.value, edit.note) for edit in holding.edits],
+            [(150_000, 160_000, "Market moved"), (175_000, 150_000, "Market fell")],
+        )
 
-    def test_newest_value_counts_and_the_same_day_replaces(self):
-        record_value(self.session, self.fund, 90_000, date(2030, 1, 5))
-        record_value(self.session, self.fund, 110_000, JANUARY)
-        self.session.flush()
-        record_value(self.session, self.fund, 120_000, JANUARY)
+    def test_same_day_again_replaces_the_value_and_the_note(self):
+        self.value(110_000, JANUARY)
+        self.value(120_000, JANUARY, "Typing mistake")
+
+        [holding] = holdings(self.session)
+
+        [edit] = holding.edits
+        self.assertEqual((holding.value, edit.note), (120_000, "Typing mistake"))
+
+    def test_on_one_day_the_order_of_recording_decides(self):
+        self.value(150_000, JANUARY)
+        [valuation] = self.session.scalars(select(Valuation))
+        earlier = self.add("500", to_account="Fund", account="Example Bank")
+        later = self.add("200", to_account="Fund", account="Example Bank")
+        earlier.created_at = valuation.updated_at - timedelta(minutes=1)
+        later.created_at = valuation.updated_at + timedelta(minutes=1)
         self.session.flush()
 
         [holding] = holdings(self.session)
 
-        self.assertEqual((holding.value, holding.valued_on), (120_000, JANUARY))
+        self.assertEqual(holding.value, 150_000 + 20_000)
+        self.assertEqual(holding.edits[0].before, 100_000 + 50_000)
+
+    def test_earlier_day_shows_the_value_of_that_day(self):
+        self.value(110_000, date(2030, 1, 5))
+        self.value(130_000, JANUARY)
+
+        [holding] = holdings(self.session, date(2030, 1, 9))
+
+        self.assertEqual(holding.value, 110_000)
+
+    def test_a_change_needs_a_reason(self):
+        with self.assertRaisesRegex(ValueError, "say why"):
+            self.value(1, JANUARY, " ")
+
+    def test_account_list_shows_the_value_not_the_money_put_in(self):
+        self.value(130_000, JANUARY)
+
+        self.assertEqual(account_values(self.session)[self.fund.id], 130_000)
+        self.assertEqual(balances(self.session)[self.fund.id], 100_000)
+
+    def test_value_is_never_changed_without_a_reason(self):
+        with self.assertRaisesRegex(ValueError, "invest value"):
+            correct_balance(self.session, self.fund, 1)
 
     def test_only_investments_have_a_value(self):
         with self.assertRaisesRegex(ValueError, "not an investment"):
-            record_value(self.session, self.bank, 1, JANUARY)
+            record_value(self.session, self.bank, 1, JANUARY, "Test")
 
 
 class TagTest(MoneyTestCase):
