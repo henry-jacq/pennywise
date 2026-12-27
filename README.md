@@ -11,7 +11,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 - Savings and investments: what they are worth now, with a note for each change of an investment's value
 - Account balances: what each account holds now
 - Tags and graphs: label transactions, and see your money as bars
-- Web page: the same numbers in your browser, on your computer only
+- Web page: the same numbers in your browser, on your computer only, with how much each went up or down
 - Goal tracker: how close you are to each goal, and when you reach it at your actual pace
 - Month-end summary: compares planned with actual, updates envelope balances and locks the month
 - Device sync: shares your data between devices through a folder, without a central server
@@ -19,8 +19,8 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
-- **2026-12-27:** Added `savings`, `invest history`, notes for changed values and goals that follow an investment.
-  Update with `pennywise db init`.
+- **2026-12-27:** Added `savings`, `invest history`, notes for changed values and goals that follow an investment. The
+  web page shows changes such as +12% or -5%. Update with `pennywise db init`.
 - **2026-12-27:** Added `web`, a page that shows everything in your browser. Update with `pennywise db init`.
 - **2026-12-27:** Added `assign` for money left over after a close, `tx add --months` to spread a cost, `account`,
   `invest`, `tag`, `graph`, `category`, `plan delete`, and `edit` for goals and envelopes.
@@ -241,6 +241,10 @@ pennywise web
 
 Open the link it prints, usually <http://127.0.0.1:8501>, and stop it with Ctrl+C. The page only shows data. To change
 something, use the commands and reload the page. Other devices cannot open it.
+
+The sign shows the direction: +12% is more than before and -5% is less. Green is good and red is bad, so more spending
+is red. This month is compared with the same days of last month, a finished month with the whole month before it, and
+savings and accounts with the end of last month.
 
 ## Email
 

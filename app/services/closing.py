@@ -1,7 +1,7 @@
 """Close a month: compare it with its plan, update envelopes and store monthly costs."""
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date
 
@@ -31,6 +31,9 @@ from app.models import (
 from app.services.billing import monthly_shares
 from app.services.planning import find_plan
 from app.services.transactions import spread_shares, transactions_in
+
+# What a monthly cost comes from: a subscription or a spread expense, and its id.
+type CostSource = tuple[AccrualSourceType, int]
 
 
 @dataclass
@@ -157,11 +160,42 @@ def is_category_spending(transaction: Transaction) -> bool:
 
 
 def category_spending(
-    session: Session, month: str, subscriptions: list[Subscription]
+    session: Session,
+    month: str,
+    subscriptions: list[Subscription],
+    until: date = date.max,
+    always: Collection[CostSource] = (),
 ) -> Counter[int]:
-    """What each category cost in a month, by category id. The month needs no plan."""
-    accruals = _month_accruals(session, month, subscriptions)
-    return _add_up(transactions_in(session, month), accruals)
+    """What each category cost in a month, by category id. The month needs no plan.
+
+    Payments made after `until` are left out, so a month can be shown as it stood on that day.
+    Monthly costs from the sources in `always` count whatever day they were paid.
+    """
+    transactions = [t for t in transactions_in(session, month) if t.txn_date <= until]
+    accruals = [
+        accrual
+        for accrual in _month_accruals(session, month, subscriptions)
+        if _source(accrual) in always or _paid_on(session, accrual) <= until
+    ]
+    return _add_up(transactions, accruals)
+
+
+def cost_sources(
+    session: Session, month: str, subscriptions: list[Subscription]
+) -> set[CostSource]:
+    """The subscriptions and spread expenses that have a cost in a month."""
+    return {_source(accrual) for accrual in _month_accruals(session, month, subscriptions)}
+
+
+def _source(accrual: Accrual) -> CostSource:
+    return accrual.source_type, accrual.source_id
+
+
+def _paid_on(session: Session, accrual: Accrual) -> date:
+    if accrual.source_type == AccrualSourceType.one_off:
+        return session.get_one(Transaction, accrual.source_id).txn_date
+    cycle = session.get_one(BillingCycle, accrual.billing_cycle_id)
+    return cycle.paid_on or cycle.due_date
 
 
 def _add_up(transactions: list[Transaction], accruals: list[Accrual]) -> Counter[int]:

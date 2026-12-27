@@ -14,7 +14,6 @@ from app.core.money import format_inr
 from app.core.months import month_of
 from app.models import Account, Envelope, Subscription
 from app.reports.text import (
-    describe_edit,
     goal_eta,
     long_date,
     month_name,
@@ -23,30 +22,46 @@ from app.reports.text import (
     total_due,
     transaction_target,
 )
-from app.services.accounts import account_values, holdings
+from app.services.accounts import Holding, ValueEdit
 from app.services.billing import add_months, next_open_cycle
 from app.services.closing import summarise_month
 from app.services.envelopes import spent_since_close
 from app.services.insights import build_dashboard
 from app.services.planning import find_plan
-from app.services.savings import goal_progress
+from app.services.savings import Asset, goal_progress, purchase_goals, savings_overview
 from app.services.subscriptions import RUNNING, synced_subscriptions
 from app.services.tags import tag_totals
 from app.services.transactions import transactions_in
-from app.services.trends import month_totals, spending_by_category
+from app.services.trends import (
+    Change,
+    account_value_changes,
+    compare_month,
+    end_of_last_month,
+    goal_changes,
+    month_totals,
+    monthly_cost_change,
+    savings_change,
+    total_change,
+)
 from app.web.charts import category_chart, month_chart
+from app.web.parts import Table, describe, show_goal_bars, show_metric, show_table
 
 MONTHS_BACK = 12
-
-type Table = list[dict[str, str]]
 
 
 def main() -> None:
     st.set_page_config(page_title="Pennywise", page_icon="₹", layout="wide")
     st.title("Pennywise")
     today = date.today()
-    overview, month, subscriptions, goals, accounts = st.tabs(
-        ["Overview", "Month", "Subscriptions", "Goals and envelopes", "Accounts"]
+    overview, month, subscriptions, savings, goals, accounts = st.tabs(
+        [
+            "Overview",
+            "Month",
+            "Subscriptions",
+            "Savings and investments",
+            "Goals and envelopes",
+            "Accounts",
+        ]
     )
     # Never committed, so looking at the page cannot change anything.
     with SessionLocal() as session:
@@ -57,19 +72,31 @@ def main() -> None:
             show_month(session, loaded, today)
         with subscriptions:
             show_subscriptions(loaded, today)
+        with savings:
+            show_savings(session, today)
         with goals:
             show_goals(session, today)
         with accounts:
-            show_accounts(session)
+            show_accounts(session, today)
 
 
 def show_overview(session: Session, subscriptions: list[Subscription], today: date) -> None:
     dashboard = build_dashboard(session, subscriptions, today)
-    spent, left, due, assign = st.columns(4)
+    month = compare_month(session, subscriptions, dashboard.month, today)
+    compared_with = compared_month(dashboard.month, today)
+    received, spent, saved = st.columns(3)
+    with received:
+        show_metric("Received this month", month.received, compared_with)
+    with spent:
+        show_metric("Spent this month", month.spent, compared_with, more_is_good=False)
+    with saved:
+        change = savings_change(session, today)
+        show_metric("Savings and investments", change, last_month_end(today))
+
+    left, due, assign = st.columns(3)
     if dashboard.spent is None or dashboard.planned is None:
-        spent.metric("Spent this month", "No plan yet")
+        left.metric("Left of the plan", "No plan yet")
     else:
-        spent.metric("Spent this month", format_inr(dashboard.spent))
         left.metric("Left of the plan", format_inr(dashboard.planned - dashboard.spent))
     due.metric("Payments due", format_inr(total_due(dashboard.alerts)))
     assign.metric("Money to assign", format_inr(dashboard.to_assign))
@@ -121,14 +148,37 @@ def show_overview(session: Session, subscriptions: list[Subscription], today: da
 
 def show_month(session: Session, subscriptions: list[Subscription], today: date) -> None:
     months = [month_of(add_months(today, -offset)) for offset in range(MONTHS_BACK)]
-    month = st.selectbox("Month", months, format_func=month_name)
+    month = st.selectbox("Month", months, format_func=month_name, key="month")
+
+    result = compare_month(session, subscriptions, month, today)
+    compared_with = compared_month(month, today)
+    received, spent, _ = st.columns(3)
+    with received:
+        show_metric("Received", result.received, compared_with)
+    with spent:
+        show_metric("Spent", result.spent, compared_with, more_is_good=False)
 
     st.subheader("Where the money went")
-    rows = spending_by_category(session, subscriptions, month)
+    rows = [(name, change.now) for name, change in result.by_category if change.now]
     if rows:
         st.altair_chart(category_chart(rows), width="stretch")
     else:
         st.write("Nothing was spent.")
+    if result.spent.before is not None:
+        st.caption(f"Changes are from {compared_with}.")
+        show_table(
+            [
+                {
+                    "Category": name,
+                    "Spent": format_inr(change.now),
+                    "Before": format_inr(change.before or 0),
+                    "Change": describe(change),
+                }
+                for name, change in result.by_category
+            ],
+            "",
+            more_is_good=False,
+        )
 
     plan = find_plan(session, month)
     if plan is None:
@@ -170,33 +220,88 @@ def show_month(session: Session, subscriptions: list[Subscription], today: date)
 
 def show_subscriptions(subscriptions: list[Subscription], today: date) -> None:
     running = [s for s in subscriptions if s.status in RUNNING]
-    monthly = sum(subscription.monthly_accrual_paise(today) for subscription in running)
-    st.metric("All subscriptions, per month", format_inr(monthly))
+    costs = {s.name: monthly_cost_change(s, today) for s in running}
+    show_metric(
+        "All subscriptions, per month",
+        total_change(costs.values()),
+        "the prices a month ago",
+        more_is_good=False,
+    )
     rows: Table = []
     for subscription in sorted(running, key=lambda s: s.name):
         cycle = next_open_cycle(subscription)
         rows.append(
             {
                 "Name": subscription.name,
-                "Per month": format_inr(subscription.monthly_accrual_paise(today)),
+                "Per month": format_inr(costs[subscription.name].now),
+                "Change": describe(costs[subscription.name]),
                 "Per year": format_inr(subscription.annual_cost_paise(today)),
                 "Next payment": format_inr(cycle.expected_amount_paise) if cycle else "",
                 "Due": long_date(cycle.due_date) if cycle else "",
                 "Use": f"{subscription.utilization} of 5" if subscription.utilization else "",
             }
         )
-    show_table(rows, "No subscriptions yet.")
+    show_table(rows, "No subscriptions yet.", more_is_good=False)
+
+
+def show_savings(session: Session, today: date) -> None:
+    savings = savings_overview(session, today)
+    change = savings_change(session, today)
+    show_metric("All savings and investments", change, last_month_end(today))
+
+    st.subheader("Savings")
+    show_goal_bars(savings.set_aside, goal_changes(session, today), "No savings yet.")
+
+    st.subheader("Investments")
+    show_table([asset_row(asset) for asset in savings.assets], "No investments yet.", "Last edit")
+    edited = [a.holding for a in savings.assets if a.holding and a.holding.edits]
+    if edited:
+        show_edits(edited)
+
+
+def asset_row(asset: Asset) -> dict[str, str]:
+    edits = asset.holding.edits if asset.holding else []
+    last = edits[-1] if edits else None
+    return {
+        "Name": asset.name,
+        "Value": format_inr(asset.value),
+        "Last edit": describe(edit_change(last)) if last else "",
+        "Edited on": long_date(last.day) if last else "",
+        "Why": (last.note or "") if last else "",
+        "Goal": describe_goal(asset),
+    }
+
+
+def describe_goal(asset: Asset) -> str:
+    """The goal of an account has its own name. Without an account, the asset is the goal."""
+    if asset.progress is None:
+        return ""
+    details = f"{asset.progress.percent}%, {goal_eta(asset.progress)}"
+    return f"{asset.progress.goal.name}: {details}" if asset.holding else details
+
+
+def show_edits(holdings: list[Holding]) -> None:
+    st.subheader("Every edit of a value")
+    holding = st.selectbox("Investment", holdings, format_func=lambda h: h.account.name)
+    show_table(
+        [
+            {
+                "Date": long_date(edit.day),
+                "Value": format_inr(edit.value),
+                "Change": describe(edit_change(edit)),
+                "Why": edit.note or "",
+            }
+            for edit in reversed(holding.edits)
+        ],
+        "",
+    )
+    st.caption("Money you moved in or out in between is not part of a change.")
 
 
 def show_goals(session: Session, today: date) -> None:
     st.subheader("Goals")
-    for progress in goal_progress(session, today):
-        goal = progress.goal
-        saved, target = format_inr(progress.saved), format_inr(goal.target_amount_paise)
-        st.progress(
-            max(0, min(progress.percent, 100)),
-            text=f"**{goal.name}** {progress.percent}%: {saved} of {target}, {goal_eta(progress)}",
-        )
+    goals = purchase_goals(goal_progress(session, today))
+    show_goal_bars(goals, goal_changes(session, today), "No goals yet.")
 
     st.subheader("Envelopes")
     spent = spent_since_close(session)
@@ -214,35 +319,23 @@ def show_goals(session: Session, today: date) -> None:
     )
 
 
-def show_accounts(session: Session) -> None:
-    held = account_values(session)
+def show_accounts(session: Session, today: date) -> None:
+    changes = account_value_changes(session, today)
     query = select(Account).where(Account.is_active).order_by(Account.type, Account.name)
     accounts = list(session.scalars(query))
-    st.metric("All accounts", format_inr(sum(held[account.id] for account in accounts)))
+    total = total_change(changes[account.id] for account in accounts)
+    show_metric("All accounts", total, last_month_end(today))
     show_table(
         [
             {
                 "Account": account.name,
                 "Type": account.type.value.replace("_", " "),
-                "Balance": format_inr(held[account.id]),
+                "Value": format_inr(changes[account.id].now),
+                "Change": describe(changes[account.id]),
             }
             for account in accounts
         ],
         "No accounts yet.",
-    )
-
-    st.subheader("Investments")
-    show_table(
-        [
-            {
-                "Investment": holding.account.name,
-                "Value": format_inr(holding.value),
-                "Last edit": describe_edit(holding.edits[-1]) if holding.edits else "",
-            }
-            for holding in holdings(session)
-            if holding.account.is_active
-        ],
-        "No accounts of the type broker yet.",
     )
 
     st.subheader("Tags")
@@ -255,19 +348,18 @@ def show_accounts(session: Session) -> None:
     )
 
 
-def show_table(rows: Table, when_empty: str) -> None:
-    if not rows:
-        st.write(when_empty)
-        return
-    amounts = [name for name, value in rows[0].items() if "₹" in value]
-    right = st.column_config.TextColumn(alignment="right")
-    st.dataframe(
-        rows,
-        hide_index=True,
-        width="stretch",
-        height="content",
-        column_config={name: right for name in amounts},
-    )
+def edit_change(edit: ValueEdit) -> Change:
+    return Change(edit.value, edit.before)
+
+
+def compared_month(month: str, today: date) -> str:
+    """What `compare_month` compares this month with."""
+    before = month_name(month_of(end_of_last_month(date.fromisoformat(f"{month}-01"))))
+    return f"the same days of {before}" if month == month_of(today) else f"all of {before}"
+
+
+def last_month_end(today: date) -> str:
+    return f"the end of {month_name(month_of(end_of_last_month(today)))}"
 
 
 if __name__ == "__main__":
