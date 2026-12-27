@@ -14,12 +14,11 @@ from app.core.months import month_of
 from app.models import (
     BillingCycle,
     CycleStatus,
-    ExpenseCategory,
     Transaction,
-    TxnDirection,
 )
 from app.schemas import TransactionCreate
-from app.services.closing import require_open_month
+from app.reports.text import describe_transaction
+from app.services.closing import require_open_months
 from app.services.subscriptions import synced_subscriptions
 from app.services.transactions import (
     build_transaction,
@@ -32,7 +31,6 @@ from app.services.transactions import (
 tx_app = typer.Typer(no_args_is_help=True, help="Record money in, out and between accounts.")
 
 Text = str | None
-SIGNS = {TxnDirection.inflow: "+", TxnDirection.outflow: "-", TxnDirection.transfer: ""}
 
 
 @tx_app.command("add")
@@ -48,6 +46,12 @@ def tx_add(
     ] = None,
     on: PastDate = None,
     note: Annotated[Text, typer.Option(help="A short description.")] = None,
+    months: Annotated[
+        int | None, typer.Option(help="Spread the cost over this many months, starting now.")
+    ] = None,
+    tag: Annotated[
+        list[str] | None, typer.Option(help="A label, such as goa-trip. Can be given twice.")
+    ] = None,
 ) -> None:
     """Record one transaction. Give one of --category, --envelope, --income or --to."""
     entry = TransactionCreate(
@@ -59,11 +63,15 @@ def tx_add(
         to_account=to,
         account=account,
         note=note,
+        spread_months=months,
+        tags=tag or [],
     )
     with SessionLocal.begin() as session:
-        require_open_month(session, entry.date)
         transaction = build_transaction(session, entry)
-        cycle = _ask_for_payment(session, transaction) if entry.category else None
+        require_open_months(session, transaction)
+        # An expense that is spread already has its monthly cost, so it is no subscription.
+        may_be_subscription = entry.category and not entry.spread_months
+        cycle = _ask_for_payment(session, transaction) if may_be_subscription else None
         if cycle:
             settle_cycle(cycle, transaction)
         session.add(transaction)
@@ -76,10 +84,10 @@ def tx_list(
         Text, typer.Argument(callback=check_month, help="Month. Default: this month.")
     ] = None,
 ) -> None:
-    """Show a month's transactions with the number used to delete them."""
+    """Show a month's transactions with the number used to delete or tag them."""
     with SessionLocal() as session:
         for transaction in transactions_in(session, month or month_of(date.today())):
-            typer.echo(_describe(session, transaction))
+            typer.echo(describe_transaction(transaction))
 
 
 @tx_app.command("delete")
@@ -90,36 +98,15 @@ def tx_delete(number: Annotated[int, typer.Argument(help="Number shown by tx lis
         transaction = session.get(Transaction, number)
         if transaction is None:
             raise ValueError(f"no transaction {number}")
-        require_open_month(session, transaction.txn_date)
+        require_open_months(session, transaction)
 
-        typer.echo(_describe(session, transaction))
+        typer.echo(describe_transaction(transaction))
         cycle = transaction.billing_cycle
         if cycle:
             typer.echo(f"{cycle.subscription.name}, due {cycle.due_date}, becomes unpaid again.")
         typer.confirm("Delete it?", abort=True)
         delete_transaction(session, transaction)
     typer.echo("Deleted.")
-
-
-def _describe(session: Session, transaction: Transaction) -> str:
-    amount = SIGNS[transaction.direction] + format_inr(transaction.amount_paise)
-    note = f"  {transaction.description}" if transaction.description else ""
-    return (
-        f"{transaction.id:>5}  {transaction.txn_date}  {amount:>15}"
-        f"  {_target_name(session, transaction)}  [{transaction.account.name}]{note}"
-    )
-
-
-def _target_name(session: Session, transaction: Transaction) -> str:
-    if transaction.income_source:
-        return transaction.income_source.name
-    if transaction.counter_account:
-        return f"to {transaction.counter_account.name}"
-    if transaction.envelope:
-        return f"{transaction.envelope.name} (envelope)"
-    if transaction.subscription:
-        return transaction.subscription.name
-    return session.get_one(ExpenseCategory, transaction.category_id).name
 
 
 def _ask_for_payment(session: Session, transaction: Transaction) -> BillingCycle | None:

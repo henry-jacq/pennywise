@@ -29,7 +29,7 @@ from app.models import (
 )
 from app.services.billing import monthly_shares
 from app.services.planning import find_plan
-from app.services.transactions import transactions_in
+from app.services.transactions import spread_shares, transactions_in
 
 
 @dataclass
@@ -81,6 +81,12 @@ def require_open_month(session: Session, day: date) -> None:
         raise ValueError(f"{month_of(day)} is closed")
 
 
+def require_open_months(session: Session, transaction: Transaction) -> None:
+    """An expense spread over months changes all of them, so all must be open."""
+    for first_day, _ in spread_shares(transaction):
+        require_open_month(session, first_day)
+
+
 def finished_plan(session: Session, month: str, today: date) -> AllocationPlan:
     """The plan of a month that is over, whether it is closed or not."""
     if today < month_bounds(month)[1]:
@@ -103,10 +109,7 @@ def summarise_month(
 ) -> MonthSummary:
     """A closed month keeps its final numbers, whatever happened since."""
     transactions = transactions_in(session, plan.month)
-    if plan.status == PlanStatus.closed:
-        accruals = list(session.scalars(select(Accrual).where(Accrual.month == plan.month)))
-    else:
-        accruals = _accruals(subscriptions, plan.month)
+    accruals = _month_accruals(session, plan.month, subscriptions)
     received = _income_received(transactions)
     return MonthSummary(
         income_planned=plan.allocatable_income_paise,
@@ -135,15 +138,62 @@ def close_month(session: Session, plan: AllocationPlan, summary: MonthSummary) -
 
 
 def is_category_spending(transaction: Transaction) -> bool:
-    """An expense that is not paid from an envelope or for a subscription."""
+    """An expense for this month only, not from an envelope or for a subscription."""
     return (
         transaction.direction == TxnDirection.outflow
         and transaction.envelope_id is None
         and transaction.subscription_id is None
+        and transaction.spread_months is None
     )
 
 
-def _accruals(subscriptions: Iterable[Subscription], month: str) -> list[Accrual]:
+def category_spending(
+    session: Session, month: str, subscriptions: list[Subscription]
+) -> Counter[int]:
+    """What each category cost in a month, by category id. The month needs no plan."""
+    accruals = _month_accruals(session, month, subscriptions)
+    return _add_up(transactions_in(session, month), accruals)
+
+
+def _add_up(transactions: list[Transaction], accruals: list[Accrual]) -> Counter[int]:
+    """Payments for several months count at their monthly cost, not when they were made."""
+    spent: Counter[int] = Counter()
+    for transaction in transactions:
+        if is_category_spending(transaction):
+            spent[transaction.category_id] += transaction.amount_paise
+    for accrual in accruals:
+        spent[accrual.category_id] += accrual.amount_paise
+    return spent
+
+
+def _month_accruals(
+    session: Session, month: str, subscriptions: list[Subscription]
+) -> list[Accrual]:
+    """A closed month has them stored. For an open one they are worked out."""
+    plan = find_plan(session, month)
+    if plan and plan.status == PlanStatus.closed:
+        return list(session.scalars(select(Accrual).where(Accrual.month == month)))
+    return _subscription_accruals(subscriptions, month) + _spread_accruals(session, month)
+
+
+def _spread_accruals(session: Session, month: str) -> list[Accrual]:
+    """This month's share of every expense that is spread over months."""
+    query = select(Transaction).where(Transaction.spread_months.is_not(None))
+    return [
+        Accrual(
+            source_type=AccrualSourceType.one_off,
+            source_id=transaction.id,
+            category_id=transaction.category_id,
+            month=month,
+            amount_paise=share,
+        )
+        for transaction in session.scalars(query.order_by(Transaction.id))
+        for first_day, share in spread_shares(transaction)
+        if month_of(first_day) == month
+    ]
+
+
+def _subscription_accruals(subscriptions: Iterable[Subscription], month: str) -> list[Accrual]:
     """This month's share of every paid cycle. An unpaid cycle has not bought anything yet."""
     return [
         Accrual(
@@ -176,15 +226,8 @@ def _category_results(
     transactions: list[Transaction],
     accruals: list[Accrual],
 ) -> list[CategoryResult]:
-    """Subscriptions count at their monthly cost, not when the lump payment was made."""
     planned = _planned(plan, PlanTargetType.category)
-    actual: Counter[int] = Counter()
-    for transaction in transactions:
-        if is_category_spending(transaction):
-            actual[transaction.category_id] += transaction.amount_paise
-    for accrual in accruals:
-        actual[accrual.category_id] += accrual.amount_paise
-
+    actual = _add_up(transactions, accruals)
     categories = session.scalars(select(ExpenseCategory).order_by(ExpenseCategory.name))
     return [
         CategoryResult(category.name, planned.get(category.id, 0), actual[category.id])

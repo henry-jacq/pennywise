@@ -34,6 +34,14 @@ Name = Annotated[str, Field(min_length=1, max_length=80)]
 Month = Annotated[str, Field(pattern=MONTH_REGEX)]
 
 
+def _tidy_tag(value: object) -> object:
+    return value.strip().removeprefix("#").lower() if isinstance(value, str) else value
+
+
+# One word, so a tag never needs quotes: goa-trip.
+Tag = Annotated[str, BeforeValidator(_tidy_tag), Field(max_length=30, pattern=r"^[\w-]+$")]
+
+
 class InputModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -219,6 +227,8 @@ class TransactionCreate(InputModel):
     to_account: AccountName | None = None
     account: AccountName | None = None
     note: str | None = None
+    spread_months: int | None = Field(default=None, ge=2, le=120)
+    tags: list[Tag] = []
 
     @model_validator(mode="after")
     def names_one_target(self) -> Self:
@@ -226,3 +236,13 @@ class TransactionCreate(InputModel):
         if len([name for name in targets if name]) != 1:
             raise ValueError("give exactly one category, envelope, income source or target account")
         return self
+
+    @model_validator(mode="after")
+    def only_categories_are_spread(self) -> Self:
+        if self.spread_months and not self.category:
+            raise ValueError("only spending on a category can be spread over months")
+        return self
+
+
+class TagList(InputModel):
+    tags: list[Tag] = Field(min_length=1)

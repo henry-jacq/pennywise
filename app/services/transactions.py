@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.money import split_evenly
 from app.core.months import month_bounds
 from app.models import (
     Account,
@@ -19,7 +20,7 @@ from app.models import (
     TxnDirection,
 )
 from app.schemas import TransactionCreate
-from app.services.billing import mark_paid, mark_unpaid, next_open_cycle
+from app.services.billing import add_months, mark_paid, mark_unpaid, next_open_cycle
 from app.services.lookup import find_by_name
 
 # How many days before its due date a payment is still recognised.
@@ -29,7 +30,11 @@ EARLY_DAYS = 10
 def build_transaction(session: Session, entry: TransactionCreate) -> Transaction:
     """Look up the names in an entry. The caller adds the result to the session."""
     transaction = Transaction(
-        txn_date=entry.date, amount_paise=entry.amount, description=entry.note
+        txn_date=entry.date,
+        amount_paise=entry.amount,
+        description=entry.note,
+        spread_months=entry.spread_months,
+        tags=sorted(set(entry.tags)) or None,
     )
     if entry.income:
         source = find_by_name(session, IncomeSource, entry.income)
@@ -94,6 +99,13 @@ def pay_cycle(cycle: BillingCycle, amount_paise: int, paid_on: date) -> None:
         category_id=cycle.subscription.category_id,
     )
     settle_cycle(cycle, transaction)
+
+
+def spread_shares(transaction: Transaction) -> list[tuple[date, int]]:
+    """The first day of each month an expense is for, with that month's share of it."""
+    first_day = transaction.txn_date.replace(day=1)
+    shares = split_evenly(transaction.amount_paise, transaction.spread_months or 1)
+    return [(add_months(first_day, offset), share) for offset, share in enumerate(shares)]
 
 
 def transactions_in(session: Session, month: str) -> list[Transaction]:

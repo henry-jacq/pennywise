@@ -6,7 +6,7 @@ from datetime import date
 
 from app.core.money import format_inr
 from app.core.months import month_bounds
-from app.models import BillingCycle, Goal, LapseImpact
+from app.models import BillingCycle, Goal, LapseImpact, Transaction, TxnDirection
 from app.services.alerts import Alert
 from app.services.closing import MonthSummary
 from app.services.goals import GoalForecast
@@ -18,6 +18,7 @@ LAPSE_NOTES = {
     LapseImpact.service_stops: "the service stops",
     LapseImpact.none: "",
 }
+SIGNS = {TxnDirection.inflow: "+", TxnDirection.outflow: "-", TxnDirection.transfer: ""}
 
 
 @dataclass
@@ -217,6 +218,30 @@ def goal_eta(goal: Goal, result: GoalForecast) -> str:
     if goal.target_date and result.reached_by > goal.target_date:
         return f"{eta}, later than your target of {goal.target_date:%b %Y}"
     return eta
+
+
+def describe_transaction(transaction: Transaction) -> str:
+    amount = SIGNS[transaction.direction] + format_inr(transaction.amount_paise)
+    details = [transaction_target(transaction), f"[{transaction.account.name}]"]
+    if transaction.description:
+        details.append(transaction.description)
+    if transaction.spread_months:
+        details.append(f"(spread over {transaction.spread_months} months)")
+    details += [f"#{tag}" for tag in transaction.tags or []]
+    return f"{transaction.id:>5}  {transaction.txn_date}  {amount:>15}  {'  '.join(details)}"
+
+
+def transaction_target(transaction: Transaction) -> str:
+    """What the money was for, or where it came from or went."""
+    if transaction.income_source:
+        return transaction.income_source.name
+    if transaction.counter_account:
+        return f"to {transaction.counter_account.name}"
+    if transaction.envelope:
+        return f"{transaction.envelope.name} (envelope)"
+    if transaction.subscription:
+        return transaction.subscription.name
+    return transaction.category.name
 
 
 def month_name(month: str) -> str:

@@ -8,13 +8,14 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.models import Account, AccountType, Goal, Subscription
+from app.models import Account, AccountType, Goal, Subscription, Transaction
 from app.services.billing import next_open_cycle
 from app.services.goals import contribute
 from app.services.lookup import find_by_name
 from app.services.planning import build_plan, load_plan_file, save_plan
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscriptions
+from app.services.tags import add_tags
 from app.services.transactions import pay_cycle
 from app.services.transfer import clear_data, export_data, import_data, read_file, write_file
 from tests.database import DatabaseTestCase
@@ -38,6 +39,7 @@ class TransferTest(DatabaseTestCase):
         music = next(s for s in subscriptions if s.name == "Music streaming")
         pay_cycle(next_open_cycle(music), 9_950, TODAY)
         contribute(find_by_name(self.session, Goal, "Rainy day fund"), 50_000, TODAY)
+        add_tags(next(iter(self.session.scalars(select(Transaction)))), ["music"])
         self.session.flush()
 
     def clear(self) -> None:
@@ -92,6 +94,18 @@ class TransferTest(DatabaseTestCase):
         self.path.write_text(json.dumps(content), encoding="utf-8")
 
         self.assertIsNone(read_file(self.path).accounts[0].notes)
+
+    def test_file_from_before_a_table_existed_still_loads(self):
+        self.fill()
+        content = json.loads(export_data(self.session).model_dump_json())
+        for table in ("assignments", "valuations"):
+            del content[table]
+        for column in ("tags", "spread_months"):
+            del content["transactions"][0][column]
+        self.path.write_text(json.dumps(content), encoding="utf-8")
+        self.clear()
+
+        self.assertGreater(import_data(self.session, read_file(self.path)), 0)
 
     def test_unusable_files_are_rejected(self):
         self.fill()

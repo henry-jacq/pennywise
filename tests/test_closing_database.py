@@ -11,10 +11,12 @@ from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
 from app.services.closing import (
     MonthSummary,
+    category_spending,
     close_month,
     finished_plan,
     plan_to_close,
     require_open_month,
+    require_open_months,
     summarise_month,
 )
 from app.services.envelopes import spent_since_close
@@ -49,7 +51,7 @@ class CloseMonthTest(DatabaseTestCase):
         for subscription in self.subscriptions:
             sync_cycles(subscription, today)
 
-    def add(self, amount: str, day: date = date(2030, 1, 15), **names: str) -> None:
+    def add(self, amount: str, day: date = date(2030, 1, 15), **names: str | int) -> None:
         entry = TransactionCreate(amount=amount, date=day, **names)
         self.session.add(build_transaction(self.session, entry))
 
@@ -220,6 +222,39 @@ class CloseMonthTest(DatabaseTestCase):
 
         self.assertIsNone(result.spent)
         self.assertEqual(len(result.goals), 1)
+
+    def test_spread_expense_counts_a_share_each_month(self):
+        self.add("100", category="Household", account="Example Bank", spread_months=3)
+        self.session.flush()
+        plan, january = self.summarise()
+
+        self.assertEqual(self.household(january), 3_334)
+        close_month(self.session, plan, january)
+        self.session.flush()
+        self.assertEqual(self.household(summarise_month(self.session, plan, [])), 3_334)
+
+        for month, share in (("2030-02", 3_333), ("2030-03", 3_333), ("2030-04", 0)):
+            with self.subTest(month=month):
+                spent = category_spending(self.session, month, [])
+                self.assertEqual(sum(spent.values()), share)
+
+    def household(self, summary: MonthSummary) -> int:
+        return next(c.actual for c in summary.categories if c.name == "Household")
+
+    def test_spread_expense_needs_all_its_months_open(self):
+        plan, summary = self.summarise()
+        close_month(self.session, plan, summary)
+        self.session.flush()
+        entry = TransactionCreate(
+            amount="100",
+            date=date(2029, 12, 5),
+            category="Household",
+            account="Example Bank",
+            spread_months=3,
+        )
+
+        with self.assertRaisesRegex(ValueError, "2030-01 is closed"):
+            require_open_months(self.session, build_transaction(self.session, entry))
 
     def test_only_payments_for_several_months_are_large(self):
         found = large_payments(self.subscriptions, date(2031, 1, 1), date(2031, 3, 1))

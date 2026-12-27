@@ -66,12 +66,22 @@ class TransactionCommandTest(unittest.TestCase):
             (["100", "--category", "A", "--income", "B"], "exactly one"),
             (["0", "--category", "A"], "greater than 0"),
             (["1.234", "--category", "A"], "invalid amount"),
+            (["100", "--envelope", "A", "--months", "3"], "only spending on a category"),
+            (["100", "--category", "A", "--months", "1"], "spread_months"),
         ]
         for arguments, message in cases:
             with self.subTest(arguments=arguments):
                 result = CliRunner().invoke(cli, ["tx", "add", *arguments])
                 self.assertEqual(result.exit_code, 1)
                 self.assertIn(message, result.output)
+
+
+class TagCommandTest(unittest.TestCase):
+    def test_tag_must_be_one_word(self):
+        result = CliRunner().invoke(cli, ["tag", "add", "1", "goa trip"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("tags.0", result.output)
 
 
 class IncomeCommandTest(unittest.TestCase):

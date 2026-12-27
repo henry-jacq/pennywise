@@ -13,6 +13,7 @@ from app.commands.mail import mail_app
 from app.commands.plan import plan_app
 from app.commands.subs import subs_app
 from app.commands.sync import sync_app
+from app.commands.tag import tag_app
 from app.commands.tx import tx_app
 
 cli = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -21,6 +22,7 @@ cli.add_typer(db_app, name="db")
 cli.add_typer(subs_app, name="subs")
 cli.add_typer(plan_app, name="plan")
 cli.add_typer(tx_app, name="tx")
+cli.add_typer(tag_app, name="tag")
 cli.add_typer(goal_app, name="goal")
 cli.add_typer(income_app, name="income")
 cli.add_typer(envelope_app, name="envelope")
