@@ -9,6 +9,7 @@ from app.commands.dashboard import dashboard
 from app.commands.db import db_app
 from app.commands.envelope import envelope_app
 from app.commands.goal import goal_app
+from app.commands.graph import graph_app
 from app.commands.income import income_app
 from app.commands.mail import mail_app
 from app.commands.plan import plan_app
@@ -27,6 +28,7 @@ cli.add_typer(tag_app, name="tag")
 cli.add_typer(goal_app, name="goal")
 cli.add_typer(income_app, name="income")
 cli.add_typer(envelope_app, name="envelope")
+cli.add_typer(graph_app, name="graph")
 cli.add_typer(mail_app, name="mail")
 cli.add_typer(sync_app, name="sync")
 cli.command("dashboard")(dashboard)
