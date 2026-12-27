@@ -8,13 +8,20 @@ import typer
 import yaml
 from sqlalchemy.orm import Session
 
-from app.cli.options import check_month
+from app.cli.options import Month, check_month
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.core.months import month_of
 from app.schemas import AllocationPlanCreate
-from app.services.planning import build_plan, find_plan, line_name, load_plan_file, save_plan
+from app.services.planning import (
+    build_plan,
+    delete_plan,
+    find_plan,
+    line_name,
+    load_plan_file,
+    save_plan,
+)
 
 plan_app = typer.Typer(no_args_is_help=True, help="Plan where each month's income goes.")
 
@@ -60,6 +67,17 @@ def plan_show(
             name = f"{line_name(session, line)} ({line.target_type.value})"
             typer.echo(f"{name:<45} {format_inr(line.amount_paise):>14}")
         typer.echo(f"{'Total':<45} {format_inr(plan.allocated_paise):>14}")
+
+
+@plan_app.command("delete")
+@show_problems()
+def plan_delete(month: Month) -> None:
+    """Delete the plan saved for a month that is not closed. Transactions stay."""
+    with SessionLocal.begin() as session:
+        delete_plan(session, month)
+        # Nothing is saved until the session ends, so answering no undoes it.
+        typer.confirm(f"Delete the plan for {month}?", abort=True)
+    typer.echo("Deleted.")
 
 
 def _checked_plan(session: Session, file: Path) -> AllocationPlanCreate:

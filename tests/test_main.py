@@ -91,6 +91,15 @@ class AssignCommandTest(unittest.TestCase):
                 self.assertIn(message, result.output)
 
 
+class EditCommandTest(unittest.TestCase):
+    def test_edit_needs_a_change(self):
+        for group in ("account", "category", "envelope", "goal"):
+            with self.subTest(group=group):
+                result = CliRunner().invoke(cli, [group, "edit", "Something"])
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn("give at least one thing to change", result.output)
+
+
 class TagCommandTest(unittest.TestCase):
     def test_tag_must_be_one_word(self):
         result = CliRunner().invoke(cli, ["tag", "add", "1", "goa trip"])
@@ -104,7 +113,7 @@ class IncomeCommandTest(unittest.TestCase):
         result = CliRunner().invoke(cli, ["income", "edit", "Salary"])
 
         self.assertEqual(result.exit_code, 1)
-        self.assertIn("give --amount", result.output)
+        self.assertIn("give at least one thing to change", result.output)
 
     def test_bad_amount_is_rejected(self):
         for amount in ("0", "1.234"):

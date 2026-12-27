@@ -89,6 +89,15 @@ def save_plan(session: Session, plan: AllocationPlanCreate) -> None:
     )
 
 
+def delete_plan(session: Session, month: str) -> None:
+    plan = find_plan(session, month)
+    if plan is None:
+        raise ValueError(f"{month} has no saved plan")
+    if plan.status == PlanStatus.closed:
+        raise ValueError(f"{month} is closed")
+    session.delete(plan)
+
+
 def allocatable_income_paise(session: Session) -> int:
     """Active monthly income that must be planned. Flexible income is left out."""
     query = select(func.sum(IncomeSource.expected_amount_paise)).where(

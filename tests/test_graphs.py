@@ -2,6 +2,7 @@ import unittest
 
 from app.models import Goal
 from app.reports.graphs import WIDTH, amount_graph, goal_graph, month_graph
+from app.reports.text import describe_gain
 from app.services.trends import MonthTotal
 
 
@@ -26,6 +27,13 @@ class GraphTest(unittest.TestCase):
 
         self.assertEqual(goal_graph([goal]).count("█"), WIDTH)
         self.assertIn("150%", goal_graph([goal]))
+
+
+class GainTest(unittest.TestCase):
+    def test_gain_loss_and_nothing_put_in(self):
+        self.assertEqual(describe_gain(100_000, 112_500), "+₹125.00 (+12.5%)")
+        self.assertEqual(describe_gain(100_000, 90_000), "-₹100.00 (-10.0%)")
+        self.assertEqual(describe_gain(0, 500), "+₹5.00")
 
 
 if __name__ == "__main__":

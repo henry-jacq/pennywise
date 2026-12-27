@@ -20,6 +20,18 @@ def parse_amount(text: str) -> int:
     return paise
 
 
+def parse_amount_or_zero(text: str) -> int:
+    return 0 if text.strip() == "0" else parse_amount(text)
+
+
+def parse_balance(text: str) -> int:
+    """An account can hold nothing, or less than nothing when money is owed."""
+    try:
+        return to_paise(text)
+    except ValueError as error:
+        raise typer.BadParameter(str(error))
+
+
 def reject_future(day: datetime | None) -> datetime | None:
     if day and day.date() > date.today():
         raise typer.BadParameter("date is in the future")
@@ -34,6 +46,10 @@ def check_month(month: str | None) -> str | None:
 
 PaidAmount = Annotated[
     int, typer.Argument(parser=parse_amount, metavar="AMOUNT", help="Amount in rupees.")
+]
+NewName = Annotated[str | None, typer.Option("--name", help="A new name.")]
+Active = Annotated[
+    bool | None, typer.Option("--active/--inactive", help="Inactive ones are hidden from use.")
 ]
 Month = Annotated[str, typer.Argument(callback=check_month, help="Month, such as 2027-01.")]
 PastDate = Annotated[

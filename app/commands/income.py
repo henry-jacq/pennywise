@@ -5,12 +5,12 @@ from typing import Annotated
 import typer
 from sqlalchemy import select
 
-from app.cli.options import parse_amount
+from app.cli.options import NewName, parse_amount
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
 from app.models import IncomeSource
-from app.services.lookup import find_by_name
+from app.services.editing import change
 
 income_app = typer.Typer(no_args_is_help=True, help="See and change your income sources.")
 
@@ -31,6 +31,7 @@ def income_list() -> None:
 @show_problems()
 def income_edit(
     name: str,
+    new_name: NewName = None,
     amount: Annotated[
         int | None,
         typer.Option(parser=parse_amount, metavar="RUPEES", help="The new expected amount."),
@@ -40,13 +41,14 @@ def income_edit(
         typer.Option("--active/--inactive", help="Inactive income is left out of plans."),
     ] = None,
 ) -> None:
-    """Change the expected amount, or stop and restart a source."""
-    if amount is None and active is None:
-        raise ValueError("give --amount, --active or --inactive")
+    """Change the name or expected amount, or stop and restart a source."""
     with SessionLocal.begin() as session:
-        source = find_by_name(session, IncomeSource, name)
-        if amount is not None:
-            source.expected_amount_paise = amount
-        if active is not None:
-            source.is_active = active
+        change(
+            session,
+            IncomeSource,
+            name,
+            name=new_name,
+            expected_amount_paise=amount,
+            is_active=active,
+        )
     typer.echo("Saved. Plans already saved keep the old income until you save them again.")

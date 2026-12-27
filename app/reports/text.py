@@ -263,6 +263,12 @@ def transaction_target(transaction: Transaction) -> str:
     return transaction.category.name
 
 
+def describe_gain(put_in: int, value: int) -> str:
+    gain = value - put_in
+    percent = f" ({gain * 100 / put_in:+.1f}%)" if put_in > 0 else ""
+    return f"{'+' if gain > 0 else ''}{format_inr(gain)}{percent}"
+
+
 def month_name(month: str) -> str:
     return f"{month_bounds(month)[0]:%B %Y}"
 
