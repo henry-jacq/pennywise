@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from sqlalchemy.exc import ProgrammingError
 from typer.testing import CliRunner
 
 # Set before importing main, so these tests can never reach a real database.
@@ -130,6 +131,27 @@ class WebCommandTest(unittest.TestCase):
         self.assertIn("--server.address=127.0.0.1", command)
         self.assertIn("--browser.gatherUsageStats=false", command)
         self.assertIn("--server.port=9000", command)
+
+
+class OutOfDateTest(unittest.TestCase):
+    def run_failing_command(self, needs_update: bool):
+        missing = ProgrammingError("SELECT note", {}, Exception("column does not exist"))
+        with (
+            patch("app.commands.goal.SessionLocal", side_effect=missing),
+            patch("app.cli.problems.needs_update", return_value=needs_update),
+        ):
+            return CliRunner().invoke(cli, ["goal", "list"])
+
+    def test_old_tables_say_what_to_run(self):
+        result = self.run_failing_command(needs_update=True)
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertEqual(result.output, "Your database needs an update. Run: pennywise db init\n")
+
+    def test_other_database_errors_are_not_hidden(self):
+        result = self.run_failing_command(needs_update=False)
+
+        self.assertIsInstance(result.exception, ProgrammingError)
 
 
 class TagCommandTest(unittest.TestCase):

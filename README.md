@@ -21,6 +21,7 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 - **2026-12-27:** Added `savings`, `invest history`, notes for changed values and goals that follow an investment. The
   web page shows changes such as +12% or -5%. Update with `pennywise db init`.
+- **2026-12-27:** Commands say when the database needs an update, instead of showing a long error.
 - **2026-12-27:** Added `web`, a page that shows everything in your browser. Update with `pennywise db init`.
 - **2026-12-27:** Added `assign` for money left over after a close, `tx add --months` to spread a cost, `account`,
   `invest`, `tag`, `graph`, `category`, `plan delete`, and `edit` for goals and envelopes.

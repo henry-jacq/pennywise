@@ -3,6 +3,7 @@
 import typer
 
 from app.cli.autosync import sync_around
+from app.cli.problems import PennywiseGroup
 from app.commands.account import account_app
 from app.commands.assign import assign_money
 from app.commands.category import category_app
@@ -23,7 +24,7 @@ from app.commands.tag import tag_app
 from app.commands.tx import tx_app
 from app.commands.web import web
 
-cli = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
+cli = typer.Typer(cls=PennywiseGroup, no_args_is_help=True, pretty_exceptions_show_locals=False)
 cli.callback()(sync_around)
 cli.add_typer(db_app, name="db")
 cli.add_typer(subs_app, name="subs")

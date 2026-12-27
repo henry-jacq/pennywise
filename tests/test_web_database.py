@@ -31,14 +31,17 @@ class WebPageTest(DatabaseTestCase):
         logging.disable(logging.WARNING)  # Streamlit warns that there is no browser
         self.addCleanup(logging.disable, logging.NOTSET)
 
-    def open_page(self, month: str | None = None):
+    def open_page(self, month: str | None = None, needs_update: bool = False):
         from streamlit.testing.v1 import AppTest
 
         # Each session of the page uses this test's connection, so nothing is really saved.
         sessions = sessionmaker(
             self.session.connection(), join_transaction_mode="create_savepoint"
         )
-        with patch("app.core.db.SessionLocal", sessions):
+        with (
+            patch("app.core.db.SessionLocal", sessions),
+            patch("app.core.db.needs_update", return_value=needs_update),
+        ):
             page = AppTest.from_file(str(ROOT / "app" / "web" / "page.py"), default_timeout=60)
             page.run()
             if month:
@@ -64,6 +67,12 @@ class WebPageTest(DatabaseTestCase):
         entry = TransactionCreate(amount=amount, date=day, category="Food", account="Bank")
         self.session.add(build_transaction(self.session, entry))
         self.session.flush()
+
+    def test_old_tables_show_what_to_do_instead_of_an_error(self):
+        page = self.open_page(needs_update=True)
+
+        self.assertFalse(page.tabs)
+        self.assertIn("pennywise db init", page.error[0].value)
 
     def test_empty_database_shows_what_is_missing(self):
         page = self.open_page()

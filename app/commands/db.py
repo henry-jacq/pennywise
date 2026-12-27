@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from sqlalchemy.exc import ProgrammingError
 
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal, init_db
@@ -22,7 +23,10 @@ SeedFile = Annotated[
 @db_app.command("init")
 def db_init() -> None:
     """Create or upgrade the database tables."""
-    init_db()
+    try:
+        init_db()
+    except ProgrammingError as error:  # otherwise the advice would be to run this command
+        raise RuntimeError("the update failed, and the reason is above") from error
     typer.echo("Database is up to date.")
 
 

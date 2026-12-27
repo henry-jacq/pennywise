@@ -9,7 +9,7 @@ import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.db import SessionLocal
+from app.core.db import OUT_OF_DATE, SessionLocal, needs_update
 from app.core.money import format_inr
 from app.core.months import month_of
 from app.models import Account, Envelope, Subscription
@@ -52,6 +52,9 @@ MONTHS_BACK = 12
 def main() -> None:
     st.set_page_config(page_title="Pennywise", page_icon="₹", layout="wide")
     st.title("Pennywise")
+    if needs_update():
+        st.error(f"{OUT_OF_DATE}, then reload this page.")
+        return
     today = date.today()
     overview, month, subscriptions, savings, goals, accounts = st.tabs(
         [
