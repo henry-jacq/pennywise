@@ -76,6 +76,21 @@ class TransactionCommandTest(unittest.TestCase):
                 self.assertIn(message, result.output)
 
 
+class AssignCommandTest(unittest.TestCase):
+    def test_unclear_requests_are_rejected(self):
+        cases = [
+            (["500"], "one of --goal or --envelope"),
+            (["500", "--goal", "A", "--envelope", "B"], "one of --goal or --envelope"),
+            (["--goal", "A"], "give the amount too"),
+            (["500", "--undo", "1"], "--undo is used on its own"),
+        ]
+        for arguments, message in cases:
+            with self.subTest(arguments=arguments):
+                result = CliRunner().invoke(cli, ["assign", *arguments])
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn(message, result.output)
+
+
 class TagCommandTest(unittest.TestCase):
     def test_tag_must_be_one_word(self):
         result = CliRunner().invoke(cli, ["tag", "add", "1", "goa trip"])

@@ -20,13 +20,15 @@ class GoalForecast:
     reached_by: date | None
 
 
-def contribute(goal: Goal, amount_paise: int, day: date) -> None:
+def contribute(goal: Goal, amount_paise: int, day: date) -> GoalContribution:
     """Add to a goal, or take out when the amount is negative."""
     balance = goal.current_amount_paise + amount_paise
     if balance < 0:
         raise ValueError(f"{goal.name} does not hold that much")
     goal.current_amount_paise = balance
-    goal.contributions.append(GoalContribution(month=month_of(day), amount_paise=amount_paise))
+    contribution = GoalContribution(month=month_of(day), amount_paise=amount_paise)
+    goal.contributions.append(contribution)
+    return contribution
 
 
 def observed_pace(contributions: Iterable[GoalContribution], today: date) -> int | None:

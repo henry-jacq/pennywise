@@ -13,11 +13,13 @@ from app.models import (
     BillingCycle,
     CategoryKind,
     CycleStatus,
+    Envelope,
     ExpenseCategory,
     Goal,
     Transaction,
 )
 from app.schemas import PlanFile, TransactionCreate
+from app.services.assigning import assign, money_to_assign
 from app.services.billing import next_open_cycle
 from app.services.closing import close_month, plan_to_close, summarise_month
 from app.services.goals import contribute
@@ -201,6 +203,26 @@ class MergeTest(DatabaseTestCase):
         self.spend("10", "laptop")
 
         self.assert_refused("closed a month")
+
+    def test_assignments_of_both_devices_stay_linked(self):
+        self.save_plan()
+        plan = plan_to_close(self.session, "2030-01", date(2030, 2, 1))
+        close_month(self.session, plan, summarise_month(self.session, plan, []))
+        plan.left_over_paise = 100_000
+        self.sync("laptop")
+        fund = find_by_name(self.session, Goal, "Rainy day fund")
+        repairs = find_by_name(self.session, Envelope, "Repairs")
+
+        self.on_phone(lambda: assign(self.session, 10_000, fund, date(2030, 2, 2)))
+        assign(self.session, 20_000, repairs, date(2030, 2, 2))
+        self.session.flush()
+        self.sync("laptop")
+
+        self.assertEqual(money_to_assign(self.session), 100_000 - 30_000)
+        [contribution] = fund.contributions
+        self.assertEqual(contribution.assignment.goal, fund)
+        self.assertEqual(contribution.assignment.amount_paise, 10_000)
+        self.assertEqual(repairs.current_balance_paise, 20_000 + 20_000)
 
     def test_every_device_makes_the_same_merge(self):
         self.on_phone(lambda: self.spend("20", "phone"))

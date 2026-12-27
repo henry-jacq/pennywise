@@ -3,6 +3,7 @@
 import typer
 
 from app.cli.autosync import sync_around
+from app.commands.assign import assign_money
 from app.commands.close import close
 from app.commands.dashboard import dashboard
 from app.commands.db import db_app
@@ -30,6 +31,7 @@ cli.add_typer(mail_app, name="mail")
 cli.add_typer(sync_app, name="sync")
 cli.command("dashboard")(dashboard)
 cli.command("close")(close)
+cli.command("assign")(assign_money)
 
 
 if __name__ == "__main__":

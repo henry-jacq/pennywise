@@ -77,9 +77,19 @@ def month_sections(summary: MonthSummary) -> list[Section]:
 
 def month_notes(summary: MonthSummary) -> list[str]:
     notes = [f"Unpaid: {c.subscription.name}, due {long_date(c.due_date)}" for c in summary.unpaid]
+    return [*_left_over_note(summary), *notes]
+
+
+def _left_over_note(summary: MonthSummary) -> list[str]:
+    total = summary.left_over + summary.flexible_received
+    if total < 0:
+        return [f"You used {format_inr(-total)} more than you received."]
+    if total == 0:
+        return []
+    note = f"Left over: {format_inr(total)}"
     if summary.flexible_received:
-        notes.insert(0, f"Flexible income to assign: {format_inr(summary.flexible_received)}")
-    return notes
+        note += f", including {format_inr(summary.flexible_received)} of flexible income"
+    return [note]
 
 
 def month_report(summary: MonthSummary) -> str:
@@ -131,6 +141,12 @@ def _payment_block(cycles: list[BillingCycle]) -> Block:
 
 def next_steps(insights: MonthInsights) -> NextSteps:
     month = month_name(insights.month)
+    if insights.is_closed and insights.to_assign > 0:
+        give = Step(
+            f"Give the left over {format_inr(insights.to_assign)} to a goal or an envelope.",
+            'pennywise assign AMOUNT --goal "NAME"',
+        )
+        return NextSteps(f"{month} is closed. One thing is left to do:", [give])
     if insights.is_closed:
         return NextSteps(f"{month} is closed. There is nothing left to do.", [])
     steps = [
@@ -180,6 +196,9 @@ def dashboard_text(dashboard: Dashboard, today: date) -> str:
     for block in (_goal_block(dashboard.goals), _payment_block(dashboard.large_payments)):
         if block.lines:
             blocks.append(_block_text(block))
+    if dashboard.to_assign > 0:
+        amount = format_inr(dashboard.to_assign)
+        blocks.append(f"Money to assign\n{amount} is left over. See: pennywise assign")
     return "\n\n".join(blocks)
 
 

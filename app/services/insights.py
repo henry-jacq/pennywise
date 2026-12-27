@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.months import month_bounds, month_of
 from app.models import AllocationPlan, BillingCycle, CycleStatus, Goal, PlanStatus, Subscription
 from app.services.alerts import Alert, payment_alerts
+from app.services.assigning import money_to_assign
 from app.services.billing import add_months
 from app.services.closing import (
     EnvelopeResult,
@@ -46,6 +47,7 @@ class MonthInsights:
     large_payments: list[BillingCycle]
     unpaid_count: int
     short_envelopes: list[EnvelopeResult]
+    to_assign: int
 
 
 @dataclass
@@ -58,6 +60,7 @@ class Dashboard:
     alerts: list[Alert]
     goals: list[tuple[Goal, GoalForecast]]
     large_payments: list[BillingCycle]
+    to_assign: int
 
 
 def build_dashboard(
@@ -73,6 +76,7 @@ def build_dashboard(
         large_payments=large_payments(
             subscriptions, today, add_months(month_bounds(month)[1], MONTHS_AHEAD)
         ),
+        to_assign=money_to_assign(session),
     )
     plan = find_plan(session, month)
     if plan:
@@ -104,6 +108,7 @@ def month_insights(
         short_envelopes=[
             e for e in summary.envelopes if e.balance < 0 and not e.envelope.allow_negative
         ],
+        to_assign=money_to_assign(session),
     )
 
 

@@ -15,6 +15,7 @@ from app.models import (
     AccrualSourceType,
     AllocationPlan,
     AllocationPolicy,
+    Assignment,
     BillingCycle,
     CycleStatus,
     Envelope,
@@ -70,6 +71,13 @@ class MonthSummary:
     goals: list[GoalResult]
     unpaid: list[BillingCycle]
     accruals: list[Accrual]
+
+    @property
+    def left_over(self) -> int:
+        """Planned income that was received, but not spent or set aside. May be negative."""
+        spent = sum(category.actual for category in self.categories)
+        set_aside = sum(e.added for e in self.envelopes) + sum(g.added for g in self.goals)
+        return self.income_received - spent - set_aside
 
 
 def require_open_month(session: Session, day: date) -> None:
@@ -134,6 +142,7 @@ def close_month(session: Session, plan: AllocationPlan, summary: MonthSummary) -
         result.envelope.current_balance_paise = result.balance
     session.add_all(summary.accruals)
     plan.flexible_income_paise = summary.flexible_received
+    plan.left_over_paise = summary.left_over
     plan.status = PlanStatus.closed
 
 
@@ -263,7 +272,7 @@ def _envelope_spending(transactions: Iterable[Transaction]) -> Counter[int]:
 
 
 def _envelope_changes_since(session: Session, plan: AllocationPlan) -> Counter[int]:
-    """What closing this month and later ones did to each balance. Nothing for an open month."""
+    """What this close and everything after it did to each balance. Nothing for an open month."""
     changes: Counter[int] = Counter()
     if plan.status != PlanStatus.closed:
         return changes
@@ -273,13 +282,21 @@ def _envelope_changes_since(session: Session, plan: AllocationPlan) -> Counter[i
     for closed_plan in session.scalars(closed):
         changes.update(_planned(closed_plan, PlanTargetType.envelope))
         changes.subtract(_envelope_spending(transactions_in(session, closed_plan.month)))
+    assigned = select(Assignment).where(
+        Assignment.after_month >= plan.month, Assignment.envelope_id.is_not(None)
+    )
+    for assignment in session.scalars(assigned):
+        changes[assignment.envelope_id] += assignment.amount_paise
     return changes
 
 
 def _goal_results(session: Session, plan: AllocationPlan) -> list[GoalResult]:
     planned = _planned(plan, PlanTargetType.goal)
     added: Counter[int] = Counter()
-    contributions = select(GoalContribution).where(GoalContribution.month == plan.month)
+    # Money left over from closed months is not taken from this month's income.
+    contributions = select(GoalContribution).where(
+        GoalContribution.month == plan.month, GoalContribution.assignment_id.is_(None)
+    )
     for contribution in session.scalars(contributions):
         added[contribution.goal_id] += contribution.amount_paise
     return [

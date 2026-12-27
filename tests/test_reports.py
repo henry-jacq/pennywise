@@ -50,6 +50,7 @@ def make_insights(**changes) -> MonthInsights:
         "large_payments": [],
         "unpaid_count": 0,
         "short_envelopes": [],
+        "to_assign": 0,
     }
     return MonthInsights(**(values | changes))
 
@@ -118,11 +119,16 @@ class MonthReportTest(unittest.TestCase):
         summary = make_summary(flexible_received=70_000, unpaid=[cycle])
 
         for report in (month_report(summary), month_html("2030-01", summary, make_insights())):
-            self.assertIn("Flexible income to assign: ₹700.00", report)
+            self.assertIn("Left over: ₹1,500.00, including ₹700.00 of flexible income", report)
             self.assertIn("Unpaid: Music, due 15 January 2030", report)
 
+    def test_using_more_than_was_received_is_said(self):
+        text = month_report(make_summary(income_received=10_000))
+
+        self.assertIn("You used ₹300.00 more than you received.", text)
+
     def test_text_lines_up(self):
-        first, income, food = month_report(make_summary()).splitlines()
+        first, income, food, *_ = month_report(make_summary()).splitlines()
 
         self.assertEqual({len(first), len(income), len(food)}, {75})
 
@@ -195,6 +201,12 @@ class MonthInsightsTest(unittest.TestCase):
     def test_ready_month_only_needs_a_check_and_the_close(self):
         self.assertEqual(len(next_steps(make_insights()).steps), 2)
 
+    def test_closed_month_points_to_money_that_is_left(self):
+        result = next_steps(make_insights(is_closed=True, to_assign=5_000))
+
+        self.assertIn("₹50.00", result.steps[0].text)
+        self.assertIn("pennywise assign", result.steps[0].command)
+
     def test_closed_month_has_nothing_left_to_do(self):
         insights = make_insights(is_closed=True, unpaid_count=2)
 
@@ -216,19 +228,21 @@ class DashboardTextTest(unittest.TestCase):
             alerts=[make_alert(TODAY)],
             goals=[(goal, GoalForecast(1_000, False, date(2031, 3, 1)))],
             large_payments=[],
+            to_assign=5_000,
         )
         text = dashboard_text(dashboard, TODAY)
 
-        for expected in ("January 2030 so far", "₹100.00 is left", "Total due", "25%"):
+        for expected in ("January 2030 so far", "₹100.00 is left", "Total due", "25%", "₹50.00 is left over"):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
         self.assertNotIn("Large payments", text)
 
     def test_empty_database_says_what_to_do(self):
-        text = dashboard_text(Dashboard("2030-01", None, None, [], [], []), TODAY)
+        text = dashboard_text(Dashboard("2030-01", None, None, [], [], [], to_assign=0), TODAY)
 
         self.assertIn("pennywise plan save FILE", text)
         self.assertIn("Nothing needs attention.", text)
+        self.assertNotIn("Money to assign", text)
 
 
 class OtherTextTest(unittest.TestCase):
