@@ -21,7 +21,7 @@ from app.models import Account, Goal
 from app.reports.text import goal_eta
 from app.services.closing import require_open_month
 from app.services.editing import change
-from app.services.goals import GoalProgress, contribute
+from app.services.goals import GoalProgress, above_target, change_target, contribute
 from app.services.lookup import find_by_name
 from app.services.savings import goal_progress, link_goal, purchase_goals, unlink_goal
 
@@ -62,6 +62,9 @@ def goal_edit(
     target: Annotated[
         int | None, typer.Option(parser=parse_amount, metavar="RUPEES", help="Amount to reach.")
     ] = None,
+    note: Annotated[
+        str | None, typer.Option(help="Why the target of an emergency fund is lower.")
+    ] = None,
     monthly: Annotated[
         int | None,
         typer.Option(parser=parse_amount_or_zero, metavar="RUPEES", help="Planned each month."),
@@ -79,24 +82,33 @@ def goal_edit(
         bool, typer.Option("--unlink", help="Take the link off. The goal keeps its value.")
     ] = False,
 ) -> None:
-    """Change a goal. A linked goal holds what its account is worth."""
+    """Change a goal. What an emergency fund holds above a lower target goes to the reserve."""
     if account and unlink:
         raise ValueError("give one of --account or --unlink")
     details = {
         "name": new_name,
-        "target_amount_paise": target,
         "monthly_contribution_paise": monthly,
         "target_date": by.date() if by else None,
         "priority": priority,
         "is_active": active,
     }
-    changes_link = bool(account or unlink)
+    is_changed = bool(account or unlink or target)
     with SessionLocal.begin() as session:
-        if changes_link:
+        if account or unlink:
             _change_link(session, find_by_name(session, Goal, name), account)
-        if not changes_link or any(value is not None for value in details.values()):
+        if target:
+            _change_target(session, find_by_name(session, Goal, name), target, note)
+        if not is_changed or any(value is not None for value in details.values()):
             change(session, Goal, name, **details)
     typer.echo("Saved.")
+
+
+def _change_target(session: Session, goal: Goal, target: int, note: str | None) -> None:
+    extra = above_target(goal, target)
+    if extra:
+        typer.echo(f"{format_inr(extra)} is more than the new target, so it goes to the reserve.")
+        note = note or typer.prompt("Why is the target lower?")
+    change_target(session, goal, target, date.today(), note)
 
 
 def _change_link(session: Session, goal: Goal, account: str | None) -> None:

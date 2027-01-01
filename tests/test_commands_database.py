@@ -324,3 +324,34 @@ class ReserveTest(CommandTestCase):
             with self.subTest(arguments=arguments):
                 self.assert_refused(message, "reserve", *arguments)
         self.assertEqual(self.held(), 500_000)
+
+
+class EmergencyFundTest(CommandTestCase):
+    def test_money_can_be_taken_out(self):
+        output = self.run_command("goal", "withdraw", "Rainy day", "1000")
+
+        self.assertIn("Rainy day: ₹3,000.00 of ₹10,000.00.", output)
+        self.assertEqual(self.rainy_day.current_amount_paise, 300_000)
+        self.assertIn("Build that up first", self.run_command("reserve", "show"))
+        self.assertNotIn("--inactive", self.run_command("goal", "withdraw", "Rainy day", "3000"))
+
+    def test_lower_target_moves_the_rest_to_the_reserve(self):
+        edit = ("goal", "edit", "Rainy day", "--target", "3000")
+
+        output = self.run_command(*edit, answer="Less needed\n")
+
+        self.assertIn("₹1,000.00 is more than the new target", output)
+        self.assertEqual(self.rainy_day.current_amount_paise, 300_000)
+        self.assertEqual(reserve_balance(self.session), 600_000)
+        history = self.run_command("reserve", "history")
+        self.assertIn("from Rainy day\n       Less needed", history)
+
+    def test_target_it_does_not_reach_needs_no_reason(self):
+        self.assertEqual(
+            self.run_command("goal", "edit", "Rainy day", "--target", "4000"), "Saved.\n"
+        )
+        self.assertEqual(reserve_balance(self.session), 500_000)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,8 +8,9 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app.core.months import month_of
-from app.models import Goal, GoalContribution
+from app.models import Goal, GoalContribution, GoalKind
 from app.services.billing import add_months
+from app.services.reserve import add_to_reserve
 
 # Recent enough to notice a change of pace, long enough to smooth out one odd month.
 PACE_MONTHS = 3
@@ -45,6 +46,33 @@ def contribute(goal: Goal, amount_paise: int, day: date) -> GoalContribution:
     contribution = GoalContribution(month=month_of(day), amount_paise=amount_paise)
     goal.contributions.append(contribution)
     return contribution
+
+
+def above_target(goal: Goal, target_paise: int) -> int:
+    """What an emergency fund would hold above a new target. Other goals keep what they have."""
+    if goal.kind != GoalKind.emergency_fund:
+        return 0
+    return max(0, goal.current_amount_paise - target_paise)
+
+
+def change_target(
+    session: Session, goal: Goal, target_paise: int, today: date, note: str | None
+) -> None:
+    """What an emergency fund holds above a new target goes to the reserve, with the reason."""
+    extra = above_target(goal, target_paise)
+    goal.target_amount_paise = target_paise
+    if not extra:
+        return
+    if not note or not note.strip():
+        raise ValueError("say why the target is lower, with --note")
+    goal.current_amount_paise -= extra
+    goal.contributions.append(
+        GoalContribution(
+            month=month_of(today),
+            amount_paise=-extra,
+            reserve_entry=add_to_reserve(session, extra, today, note.strip()),
+        )
+    )
 
 
 def remove_contribution(session: Session, contribution: GoalContribution) -> None:

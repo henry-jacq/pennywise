@@ -1,15 +1,18 @@
 import unittest
 from datetime import date
 
-from app.models import Goal, GoalContribution
-from app.services.goals import contribute, forecast, observed_pace
+from app.models import Goal, GoalContribution, GoalKind
+from app.services.goals import above_target, contribute, forecast, observed_pace
 
 TODAY = date(2030, 6, 15)
 
 
-def make_goal(saved: int = 0, planned: int = 1_000) -> Goal:
+def make_goal(
+    saved: int = 0, planned: int = 1_000, kind: GoalKind = GoalKind.purchase
+) -> Goal:
     return Goal(
         name="Rainy day fund",
+        kind=kind,
         target_amount_paise=10_000,
         current_amount_paise=saved,
         monthly_contribution_paise=planned,
@@ -83,6 +86,29 @@ class ContributeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not hold that much"):
             contribute(goal, -501, TODAY)
         self.assertEqual(goal.current_amount_paise, 500)
+
+
+    def test_emergency_fund_is_used_like_any_goal(self):
+        goal = make_goal(saved=500, kind=GoalKind.emergency_fund)
+        contribute(goal, -500, TODAY)
+        self.assertEqual(goal.current_amount_paise, 0)
+
+        with self.assertRaisesRegex(ValueError, "does not hold that much"):
+            contribute(goal, -1, TODAY)
+
+
+class AboveTargetTest(unittest.TestCase):
+    def test_only_an_emergency_fund_gives_up_what_it_does_not_need(self):
+        cases = [
+            (GoalKind.emergency_fund, 300, 200),
+            (GoalKind.emergency_fund, 500, 0),
+            (GoalKind.emergency_fund, 900, 0),
+            (GoalKind.purchase, 300, 0),
+            (GoalKind.investment, 300, 0),
+        ]
+        for kind, target, extra in cases:
+            with self.subTest(kind=kind, target=target):
+                self.assertEqual(above_target(make_goal(saved=500, kind=kind), target), extra)
 
 
 if __name__ == "__main__":

@@ -421,6 +421,73 @@ class CorrectTest(ReserveTestCase):
         self.assertEqual(self.held(), 200_000)
 
 
+class EmergencyFundTest(ReserveTestCase):
+    """The fund holds 500 since January."""
+
+    def test_an_emergency_it_pays_leaves_the_month_as_it_was(self):
+        self.save_plan("2030-02")
+
+        contribute(self.emergency, -30_000, TODAY)
+        self.spend("300", TODAY)
+
+        february = self.summarise("2030-02")
+        self.assertEqual(self.emergency.current_amount_paise, 20_000)
+        self.assertEqual([goal.added for goal in february.goals], [-30_000])
+        self.assertEqual(february.reserve_added, 0)
+        self.assertEqual(self.held(), 200_000)
+
+    def test_what_is_above_a_lower_target_goes_to_the_reserve(self):
+        change_target(self.session, self.emergency, 20_000, TODAY, " Fewer bills ")
+        self.session.flush()
+
+        self.assertEqual(self.emergency.target_amount_paise, 20_000)
+        self.assertEqual(self.emergency.current_amount_paise, 20_000)
+        entry = reserve_history(self.session)[-1].entry
+        self.assertEqual((entry.amount_paise, entry.note), (30_000, "Fewer bills"))
+        self.assertEqual(entry.contribution.amount_paise, -30_000)
+
+    def test_what_it_did_not_need_is_given_back_not_undone(self):
+        change_target(self.session, self.emergency, 20_000, TODAY, "Fewer bills")
+        entry = reserve_history(self.session)[-1].entry
+
+        with self.assertRaisesRegex(ValueError, 'reserve give AMOUNT --goal "Rainy day fund"'):
+            take_back(self.session, entry)
+        self.assertEqual(self.emergency.current_amount_paise, 20_000)
+
+    def test_the_month_does_not_count_it(self):
+        self.save_plan("2030-02")
+
+        change_target(self.session, self.emergency, 20_000, TODAY, "Fewer bills")
+        self.session.flush()
+
+        february = self.summarise("2030-02")
+        self.assertEqual(february.reserve_added, 0)
+        self.assertEqual([goal.added for goal in february.goals], [0])
+
+    def test_a_target_below_what_it_holds_needs_a_reason(self):
+        for note in (None, " "):
+            with self.subTest(note=note), self.assertRaisesRegex(ValueError, "--note"):
+                change_target(self.session, self.emergency, 49_999, TODAY, note)
+        self.assertEqual(self.emergency.current_amount_paise, 50_000)
+        self.assertEqual(self.held(), 200_000)
+
+    def test_nothing_moves_while_the_target_is_not_below_what_it_holds(self):
+        for target in (50_000, 2_000_000):
+            with self.subTest(target=target):
+                change_target(self.session, self.emergency, target, TODAY, None)
+
+                self.assertEqual(self.emergency.target_amount_paise, target)
+                self.assertEqual(self.emergency.current_amount_paise, 50_000)
+        self.assertEqual(self.held(), 200_000)
+
+    def test_other_goals_keep_what_they_have(self):
+        change_target(self.session, self.bicycle, 10_000, TODAY, None)
+
+        self.assertEqual(self.bicycle.target_amount_paise, 10_000)
+        self.assertEqual(self.bicycle.current_amount_paise, 60_000)
+        self.assertEqual(self.held(), 200_000)
+
+
 class RegularInvestmentTest(ReserveTestCase):
     """A subscription that moves 1,000 a month to an investment."""
 
