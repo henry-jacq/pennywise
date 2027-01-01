@@ -34,6 +34,8 @@ class Subscription(TimestampMixin, Base):
 
     Price lives in `SubscriptionPrice` (it changes over time) and each
     billing occurrence lives in `BillingCycle` (generated forward).
+
+    It is a cost in a category, or a regular investment (SIP) that moves money to an account.
     """
 
     __tablename__ = "subscriptions"
@@ -41,9 +43,10 @@ class Subscription(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     provider: Mapped[Optional[str]] = mapped_column(String(80))
-    category_id: Mapped[int] = mapped_column(
+    category_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey(fk("expense_categories.id"))
     )
+    investment_id: Mapped[Optional[int]] = mapped_column(ForeignKey(fk("accounts.id")))
     account_id: Mapped[int] = mapped_column(ForeignKey(fk("accounts.id")))
 
     # Cadence: how often you are billed.
@@ -74,10 +77,13 @@ class Subscription(TimestampMixin, Base):
     cancelled_at: Mapped[Optional[date]] = mapped_column(Date)
     cancellation_reason: Mapped[Optional[str]] = mapped_column(Text)
 
-    category: Mapped["ExpenseCategory"] = relationship(
+    category: Mapped[Optional["ExpenseCategory"]] = relationship(
         back_populates="subscriptions"
     )
-    account: Mapped["Account"] = relationship(back_populates="subscriptions")
+    investment: Mapped[Optional["Account"]] = relationship(foreign_keys=[investment_id])
+    account: Mapped["Account"] = relationship(
+        back_populates="subscriptions", foreign_keys=[account_id]
+    )
     prices: Mapped[List["SubscriptionPrice"]] = relationship(
         back_populates="subscription",
         cascade="all, delete-orphan",
@@ -97,6 +103,7 @@ class Subscription(TimestampMixin, Base):
             "billing_interval_count > 0", name="billing_interval_positive"
         ),
         CheckConstraint("coverage_months > 0", name="coverage_months_positive"),
+        CheckConstraint("num_nonnulls(category_id, investment_id) = 1", name="one_purpose"),
         CheckConstraint("grace_days >= 0", name="grace_days_non_negative"),
         CheckConstraint(
             "utilization IS NULL OR (utilization BETWEEN 1 AND 5)",

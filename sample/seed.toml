@@ -212,89 +212,11 @@ name = "Phone and internet"
 kind = "essential"
 is_amortized = true
 
-[[envelopes]]
-name = "Repairs"
-category = "Utilities"
-monthly_contribution = 1000
-target_balance = 12000
-current_balance = 2000
-
-[[envelopes]]
-name = "Holidays"
-category = "Entertainment"
-monthly_contribution = 2000
-target_balance = 24000
-current_balance = 6000
-
-[[envelopes]]
-name = "Gifts"
-category = "Shopping"
-monthly_contribution = 800
-target_balance = 9600
-current_balance = 1000
-
-[[envelopes]]
-name = "Festivals"
-category = "Shopping"
-monthly_contribution = 1000
-target_balance = 12000
-current_balance = 3000
-
-[[envelopes]]
-name = "Clothing"
-category = "Shopping"
-monthly_contribution = 700
-target_balance = 8400
-current_balance = 900
-
-[[envelopes]]
-name = "Medical"
-category = "Health"
-monthly_contribution = 1000
-target_balance = 12000
-current_balance = 4000
-
-[[envelopes]]
-name = "Vehicle service"
-category = "Transport"
-monthly_contribution = 800
-target_balance = 9600
-current_balance = 1500
-
-[[envelopes]]
-name = "Books"
-category = "Education"
-monthly_contribution = 300
-target_balance = 3600
-current_balance = 200
-
-[[envelopes]]
-name = "Home items"
-category = "Shopping"
-monthly_contribution = 900
-target_balance = 10800
-current_balance = 1200
-
-[[envelopes]]
-name = "Pet care"
-category = "Personal care"
-monthly_contribution = 400
-target_balance = 4800
-current_balance = 600
-
-[[envelopes]]
-name = "Electronics"
-category = "Shopping"
-monthly_contribution = 600
-target_balance = 7200
-current_balance = 2500
-
-[[envelopes]]
-name = "Taxes"
-category = "Insurance"
-monthly_contribution = 500
-target_balance = 6000
-current_balance = 1000
+# Saved before the first recorded month. The money itself is in the accounts above.
+[reserve]
+amount = 23900
+date = 2026-09-30
+note = "Savings before October 2026"
 
 [[subscriptions]]
 name = "Music streaming"
@@ -475,6 +397,31 @@ payment_mode = "card"
 lapse_impact = "service_stops"
 utilization = 3
 
+# A SIP names an investment instead of a category. Its last payment is in the opening balance.
+[[subscriptions]]
+name = "Index fund SIP"
+investment = "Fund Broker"
+account = "Sample Bank"
+amount = 2000
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-09-06
+payment_mode = "auto_debit"
+lapse_impact = "none"
+
+[[subscriptions]]
+name = "Shares SIP"
+investment = "Stock Broker"
+account = "Second Bank"
+amount = 1500
+billing_interval_count = 1
+billing_interval_unit = "month"
+coverage_months = 1
+anchor_date = 2026-09-06
+payment_mode = "auto_debit"
+lapse_impact = "none"
+
 [[goals]]
 name = "Rainy day fund"
 kind = "emergency_fund"
@@ -514,7 +461,7 @@ name = "Index fund"
 kind = "investment"
 target_amount = 300000
 current_amount = 25000
-monthly_contribution = 1500
+monthly_contribution = 2000
 priority = 50
 
 [[goals]]

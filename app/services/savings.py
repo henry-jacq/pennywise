@@ -1,4 +1,4 @@
-"""How far each goal is, and what your savings and investments hold together.
+"""How far each goal is, and what the reserve, emergency fund and investments hold together.
 
 An investment goal can be linked to a broker account. It then holds what the account is worth, and
 money moved to or from the account counts for the goal, so nothing is recorded twice.
@@ -22,6 +22,7 @@ from app.models import (
 )
 from app.services.accounts import Holding, account_changes, find_holding, holdings
 from app.services.goals import GoalProgress, forecast
+from app.services.reserve import reserve_balance
 
 
 @dataclass
@@ -36,12 +37,21 @@ class Asset:
 
 @dataclass
 class Savings:
+    """`set_aside` are the emergency funds."""
+
+    reserve: int
     set_aside: list[GoalProgress]
     assets: list[Asset]
 
     @property
     def total(self) -> int:
-        return sum(p.saved for p in self.set_aside) + sum(a.value for a in self.assets)
+        funds = sum(progress.saved for progress in self.set_aside)
+        return self.reserve + funds + sum(asset.value for asset in self.assets)
+
+    @property
+    def unfinished_fund(self) -> GoalProgress | None:
+        """The emergency fund to fill first, before trying new investments."""
+        return next((p for p in self.set_aside if not p.is_reached), None)
 
 
 def goal_progress(session: Session, day: date) -> list[GoalProgress]:
@@ -76,7 +86,7 @@ def savings_overview(session: Session, day: date) -> Savings:
         if p.goal.kind == GoalKind.investment and not p.goal.account_id
     ]
     set_aside = [p for p in progress if p.goal.kind == GoalKind.emergency_fund]
-    return Savings(set_aside, assets)
+    return Savings(reserve_balance(session, day), set_aside, assets)
 
 
 def link_goal(session: Session, goal: Goal, account: Account) -> None:

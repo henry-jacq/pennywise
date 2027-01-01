@@ -1,33 +1,34 @@
-"""Close a month: compare it with its plan, update envelopes and store monthly costs."""
+"""Close a month: compare it with its plan, store its costs and add what is left to the reserve."""
 
 from collections import Counter
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.money import format_inr
 from app.core.months import month_bounds, month_of
 from app.models import (
+    Account,
+    AccountType,
     Accrual,
     AccrualSourceType,
     AllocationPlan,
     AllocationPolicy,
-    Assignment,
     BillingCycle,
     CycleStatus,
-    Envelope,
     ExpenseCategory,
     Goal,
     GoalContribution,
     PlanStatus,
     PlanTargetType,
+    ReserveEntry,
     Subscription,
     Transaction,
     TxnDirection,
 )
+from app.services.accounts import account_changes
 from app.services.billing import monthly_shares
 from app.services.planning import find_plan
 from app.services.transactions import spread_shares, transactions_in
@@ -44,19 +45,9 @@ class CategoryResult:
 
 
 @dataclass
-class EnvelopeResult:
-    envelope: Envelope
-    opening: int
-    added: int
-    spent: int
+class SetAside:
+    """Money kept instead of spent: added to a goal or an investment."""
 
-    @property
-    def balance(self) -> int:
-        return self.opening + self.added - self.spent
-
-
-@dataclass
-class GoalResult:
     name: str
     planned: int
     added: int
@@ -70,17 +61,15 @@ class MonthSummary:
     income_received: int
     flexible_received: int
     categories: list[CategoryResult]
-    envelopes: list[EnvelopeResult]
-    goals: list[GoalResult]
+    goals: list[SetAside]
+    investments: list[SetAside]
+    reserve_planned: int
+    # What the month leaves over, which the close adds to the reserve. May be negative.
+    reserve_added: int
+    # Expenses that were already paid from the reserve, so they are in no category here.
+    reserve_spent: int
     unpaid: list[BillingCycle]
     accruals: list[Accrual]
-
-    @property
-    def left_over(self) -> int:
-        """Planned income that was received, but not spent or set aside. May be negative."""
-        spent = sum(category.actual for category in self.categories)
-        set_aside = sum(e.added for e in self.envelopes) + sum(g.added for g in self.goals)
-        return self.income_received - spent - set_aside
 
 
 def require_open_month(session: Session, day: date) -> None:
@@ -122,41 +111,58 @@ def summarise_month(
     transactions = transactions_in(session, plan.month)
     accruals = _month_accruals(session, plan.month, subscriptions)
     received = _income_received(transactions)
+    categories = _category_results(session, plan, transactions, accruals)
+    contributions = _contributions(session, plan.month)
+    invested = _invested(session, transactions)
+    to_goals = sum(c.amount_paise for c in contributions if c.transaction_id is None)
+    left_over = (
+        received.total() - sum(c.actual for c in categories) - to_goals - invested.total()
+    )
+    is_closed = plan.status == PlanStatus.closed
     return MonthSummary(
         income_planned=plan.allocatable_income_paise,
         income_received=received[AllocationPolicy.allocated],
         flexible_received=received[AllocationPolicy.flexible],
-        categories=_category_results(session, plan, transactions, accruals),
-        envelopes=_envelope_results(session, plan, transactions),
-        goals=_goal_results(session, plan),
+        categories=categories,
+        goals=_goal_results(session, plan, contributions),
+        investments=_investment_results(session, plan, contributions, invested),
+        reserve_planned=plan.reserve_paise,
+        reserve_added=_added_by_close(session, plan.month) if is_closed else left_over,
+        reserve_spent=sum(t.amount_paise for t in transactions if _is_paid_from_reserve(t)),
         unpaid=_unpaid_before(subscriptions, month_bounds(plan.month)[1]),
         accruals=accruals,
     )
 
 
 def close_month(session: Session, plan: AllocationPlan, summary: MonthSummary) -> None:
-    for result in summary.envelopes:
-        if result.balance < 0 and not result.envelope.allow_negative:
-            raise ValueError(
-                f"envelope {result.envelope.name!r} is short by {format_inr(-result.balance)}. "
-                "Give it more in the plan and save the plan again"
-            )
-    for result in summary.envelopes:
-        result.envelope.current_balance_paise = result.balance
     session.add_all(summary.accruals)
-    plan.flexible_income_paise = summary.flexible_received
-    plan.left_over_paise = summary.left_over
+    if summary.reserve_added:
+        last_day = month_bounds(plan.month)[1] - timedelta(days=1)
+        session.add(
+            ReserveEntry(entry_date=last_day, month=plan.month, amount_paise=summary.reserve_added)
+        )
     plan.status = PlanStatus.closed
 
 
 def is_category_spending(transaction: Transaction) -> bool:
-    """An expense for this month only, not from an envelope or for a subscription."""
+    """An expense for this month only, not from the reserve or for a subscription."""
     return (
         transaction.direction == TxnDirection.outflow
-        and transaction.envelope_id is None
+        and transaction.reserve_entry is None
         and transaction.subscription_id is None
         and transaction.spread_months is None
     )
+
+
+def _is_paid_from_reserve(transaction: Transaction) -> bool:
+    return (
+        transaction.direction == TxnDirection.outflow and transaction.reserve_entry is not None
+    )
+
+
+def _added_by_close(session: Session, month: str) -> int:
+    query = select(ReserveEntry.amount_paise).where(ReserveEntry.month == month)
+    return session.scalar(query) or 0
 
 
 def category_spending(
@@ -237,7 +243,10 @@ def _spread_accruals(session: Session, month: str) -> list[Accrual]:
 
 
 def _subscription_accruals(subscriptions: Iterable[Subscription], month: str) -> list[Accrual]:
-    """This month's share of every paid cycle. An unpaid cycle has not bought anything yet."""
+    """This month's share of every paid cycle. An unpaid cycle has not bought anything yet.
+
+    A regular investment is not a cost, so it has none.
+    """
     return [
         Accrual(
             source_type=AccrualSourceType.subscription,
@@ -248,6 +257,7 @@ def _subscription_accruals(subscriptions: Iterable[Subscription], month: str) ->
             amount_paise=share,
         )
         for subscription in subscriptions
+        if subscription.investment_id is None
         for cycle in subscription.cycles
         if cycle.status == CycleStatus.paid
         for first_day, share in monthly_shares(cycle)
@@ -279,64 +289,55 @@ def _category_results(
     ]
 
 
-def _envelope_results(
-    session: Session, plan: AllocationPlan, transactions: list[Transaction]
-) -> list[EnvelopeResult]:
-    planned = _planned(plan, PlanTargetType.envelope)
-    spent = _envelope_spending(transactions)
-    closed_since = _envelope_changes_since(session, plan)
+def _contributions(session: Session, month: str) -> list[GoalContribution]:
+    """What went to goals from this month's income. Money from the reserve was income before."""
+    query = select(GoalContribution).where(
+        GoalContribution.month == month, GoalContribution.reserve_entry_id.is_(None)
+    )
+    return list(session.scalars(query))
+
+
+def _invested(session: Session, transactions: list[Transaction]) -> Counter[int]:
+    """What this month added to each investment, by account id. Not what the reserve paid for."""
+    brokers = set(session.scalars(select(Account.id).where(Account.type == AccountType.broker)))
+    changes = account_changes(t for t in transactions if t.reserve_entry is None)
+    return Counter({account_id: changes[account_id] for account_id in brokers & changes.keys()})
+
+
+def _goal_results(
+    session: Session, plan: AllocationPlan, contributions: list[GoalContribution]
+) -> list[SetAside]:
+    planned = _planned(plan, PlanTargetType.goal)
+    added: Counter[int] = Counter()
+    for contribution in contributions:
+        added[contribution.goal_id] += contribution.amount_paise
     return [
-        EnvelopeResult(
-            envelope,
-            opening=envelope.current_balance_paise - closed_since[envelope.id],
-            added=planned.get(envelope.id, 0),
-            spent=spent[envelope.id],
-        )
-        for envelope in session.scalars(select(Envelope).order_by(Envelope.name))
-        if envelope.id in planned or spent[envelope.id]
+        SetAside(goal.name, planned.get(goal.id, 0), added[goal.id])
+        for goal in session.scalars(select(Goal).order_by(Goal.name))
+        if goal.id in planned or added[goal.id]
     ]
 
 
-def _envelope_spending(transactions: Iterable[Transaction]) -> Counter[int]:
-    spent: Counter[int] = Counter()
-    for transaction in transactions:
-        if transaction.envelope_id:
-            spent[transaction.envelope_id] += transaction.amount_paise
-    return spent
-
-
-def _envelope_changes_since(session: Session, plan: AllocationPlan) -> Counter[int]:
-    """What this close and everything after it did to each balance. Nothing for an open month."""
-    changes: Counter[int] = Counter()
-    if plan.status != PlanStatus.closed:
-        return changes
-    closed = select(AllocationPlan).where(
-        AllocationPlan.month >= plan.month, AllocationPlan.status == PlanStatus.closed
-    )
-    for closed_plan in session.scalars(closed):
-        changes.update(_planned(closed_plan, PlanTargetType.envelope))
-        changes.subtract(_envelope_spending(transactions_in(session, closed_plan.month)))
-    assigned = select(Assignment).where(
-        Assignment.after_month >= plan.month, Assignment.envelope_id.is_not(None)
-    )
-    for assignment in session.scalars(assigned):
-        changes[assignment.envelope_id] += assignment.amount_paise
-    return changes
-
-
-def _goal_results(session: Session, plan: AllocationPlan) -> list[GoalResult]:
-    planned = _planned(plan, PlanTargetType.goal)
-    added: Counter[int] = Counter()
-    # Money left over from closed months is not taken from this month's income.
-    contributions = select(GoalContribution).where(
-        GoalContribution.month == plan.month, GoalContribution.assignment_id.is_(None)
-    )
-    for contribution in session.scalars(contributions):
-        added[contribution.goal_id] += contribution.amount_paise
+def _investment_results(
+    session: Session,
+    plan: AllocationPlan,
+    contributions: list[GoalContribution],
+    invested: Counter[int],
+) -> list[SetAside]:
+    """Money that also counted for a goal is shown there, so it is left out here."""
+    planned = _planned(plan, PlanTargetType.investment)
+    added = Counter(invested)
+    for contribution in contributions:
+        transfer = contribution.transaction
+        if transfer:
+            # Not the account of the goal, as that link may have changed since.
+            is_bought = contribution.amount_paise > 0
+            account_id = transfer.counter_account_id if is_bought else transfer.account_id
+            added[account_id] -= contribution.amount_paise
     return [
-        GoalResult(goal.name, planned.get(goal.id, 0), added[goal.id])
-        for goal in session.scalars(select(Goal).order_by(Goal.name))
-        if goal.id in planned or added[goal.id]
+        SetAside(account.name, planned.get(account.id, 0), added[account.id])
+        for account in session.scalars(select(Account).order_by(Account.name))
+        if account.id in planned or added[account.id]
     ]
 
 

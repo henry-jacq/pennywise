@@ -27,7 +27,7 @@ class Account(TimestampMixin, Base):
         back_populates="account"
     )
     subscriptions: Mapped[List["Subscription"]] = relationship(
-        back_populates="account"
+        back_populates="account", foreign_keys="Subscription.account_id"
     )
     transactions: Mapped[List["Transaction"]] = relationship(
         back_populates="account", foreign_keys="Transaction.account_id"

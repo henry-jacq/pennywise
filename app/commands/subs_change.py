@@ -45,7 +45,7 @@ def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
             f"Mark {name}, due {cycle.due_date}, as paid: {format_inr(paid)} on {paid_on}?",
             abort=True,
         )
-        pay_cycle(cycle, paid, paid_on)
+        pay_cycle(session, cycle, paid, paid_on)
         message = _next_payment(subscription)
     typer.echo(message)
 

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.models import (
     Account,
     AccountType,
+    AllocationPlan,
     Goal,
     GoalContribution,
     GoalKind,
@@ -20,9 +21,11 @@ from app.models import (
 from app.schemas import TransactionCreate
 from app.services.accounts import find_holding, record_value
 from app.services.billing import next_open_cycle
+from app.services.giving import give
 from app.services.goals import contribute
 from app.services.lookup import find_by_name
 from app.services.planning import build_plan, load_plan_file, save_plan
+from app.services.reserve import reserve_history
 from app.services.savings import link_goal, record_transfer
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscriptions
@@ -30,6 +33,7 @@ from app.services.tags import add_tags
 from app.services.transactions import build_transaction, pay_cycle
 from app.services.transfer import clear_data, export_data, import_data, read_file, write_file
 from tests.database import DatabaseTestCase
+from tests.envelopes import with_envelopes
 
 ROOT = Path(__file__).parent.parent
 TODAY = date(2026, 2, 1)
@@ -48,8 +52,10 @@ class TransferTest(DatabaseTestCase):
         save_plan(self.session, build_plan(self.session, plan_file))
         subscriptions = synced_subscriptions(self.session, TODAY)
         music = next(s for s in subscriptions if s.name == "Music streaming")
-        pay_cycle(next_open_cycle(music), 9_950, TODAY)
-        contribute(find_by_name(self.session, Goal, "Rainy day fund"), 50_000, TODAY)
+        pay_cycle(self.session, next_open_cycle(music), 9_950, TODAY)
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        contribute(goal, 50_000, TODAY)
+        give(self.session, 10_000, goal, TODAY, note="A gift")
         add_tags(next(iter(self.session.scalars(select(Transaction)))), ["music"])
         self.session.flush()
 
@@ -134,14 +140,32 @@ class TransferTest(DatabaseTestCase):
     def test_file_from_before_a_table_existed_still_loads(self):
         self.fill()
         content = json.loads(export_data(self.session).model_dump_json())
-        for table in ("assignments", "valuations"):
-            del content[table]
+        del content["valuations"]
         for column in ("tags", "spread_months"):
             del content["transactions"][0][column]
         self.path.write_text(json.dumps(content), encoding="utf-8")
         self.clear()
 
         self.assertGreater(import_data(self.session, read_file(self.path)), 0)
+
+    def test_file_with_envelopes_still_loads(self):
+        self.fill()
+        self.path.write_text(json.dumps(with_envelopes(export_data(self.session))), "utf-8")
+        self.clear()
+
+        import_data(self.session, read_file(self.path))
+
+        [step] = reserve_history(self.session)
+        self.assertEqual(step.balance, 200_000 - 10_000)
+        self.assertEqual(step.entry.note, "Held in your envelopes: Repairs ₹1,900.00")
+        plan = self.session.scalars(select(AllocationPlan)).one()
+        self.assertEqual((plan.reserve_paise, plan.unallocated_paise), (20_000, 0))
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        self.assertEqual(goal.current_amount_paise, 60_000)
+        # New rows do not collide with the ones made from the old file.
+        give(self.session, 5_000, goal, TODAY)
+        self.session.flush()
+        self.assertEqual(reserve_history(self.session)[-1].balance, 200_000 - 15_000)
 
     def test_unusable_files_are_rejected(self):
         self.fill()

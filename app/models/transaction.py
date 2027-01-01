@@ -34,9 +34,6 @@ class Transaction(TimestampMixin, Base):
     category_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey(fk("expense_categories.id"))
     )
-    envelope_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey(fk("envelopes.id"))
-    )
     subscription_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey(fk("subscriptions.id"))
     )
@@ -60,9 +57,6 @@ class Transaction(TimestampMixin, Base):
         foreign_keys=[counter_account_id]
     )
     category: Mapped[Optional["ExpenseCategory"]] = relationship()
-    envelope: Mapped[Optional["Envelope"]] = relationship(
-        back_populates="transactions"
-    )
     subscription: Mapped[Optional["Subscription"]] = relationship(
         back_populates="transactions"
     )
@@ -71,6 +65,11 @@ class Transaction(TimestampMixin, Base):
     )
     billing_cycle: Mapped[Optional["BillingCycle"]] = relationship(
         back_populates="transaction"
+    )
+    # Set when the reserve paid for this, so it is not part of the month's own spending.
+    # Loaded for all transactions of a query at once, as a month asks each of them.
+    reserve_entry: Mapped[Optional["ReserveEntry"]] = relationship(
+        back_populates="transaction", lazy="selectin"
     )
 
     __table_args__ = (

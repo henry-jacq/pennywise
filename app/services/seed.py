@@ -9,20 +9,20 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.models import (
     Account,
-    Envelope,
     ExpenseCategory,
     Goal,
     IncomeSource,
     PriceChangeReason,
+    ReserveEntry,
     Subscription,
     SubscriptionPrice,
 )
 from app.schemas import (
     AccountCreate,
-    EnvelopeCreate,
     ExpenseCategoryCreate,
     GoalCreate,
     IncomeSourceCreate,
+    ReserveCreate,
     SeedData,
     SubscriptionCreate,
 )
@@ -44,9 +44,9 @@ def seed(session: Session, data: SeedData) -> int:
         category.name: category for category in session.scalars(select(ExpenseCategory))
     }
     added += _add_income_sources(session, data.income_sources, accounts)
-    added += _add_envelopes(session, data.envelopes, categories)
     added += _add_subscriptions(session, data.subscriptions, accounts, categories)
     added += _add_goals(session, data.goals)
+    added += _add_reserve(session, data.reserve)
     session.flush()
     return added
 
@@ -111,26 +111,6 @@ def _add_income_sources(
     return len(new)
 
 
-def _add_envelopes(
-    session: Session, items: list[EnvelopeCreate], categories: dict[str, ExpenseCategory]
-) -> int:
-    new = [
-        Envelope(
-            name=item.name,
-            category=categories[item.category],
-            monthly_contribution_paise=item.monthly_contribution,
-            target_balance_paise=item.target_balance,
-            current_balance_paise=item.current_balance,
-            allow_negative=item.allow_negative,
-            is_active=item.is_active,
-            notes=item.notes,
-        )
-        for item in _only_new(session, Envelope.name, items)
-    ]
-    session.add_all(new)
-    return len(new)
-
-
 def _add_subscriptions(
     session: Session,
     items: list[SubscriptionCreate],
@@ -141,7 +121,8 @@ def _add_subscriptions(
         Subscription(
             name=item.name,
             provider=item.provider,
-            category=categories[item.category],
+            category=categories[item.category] if item.category else None,
+            investment=accounts[item.investment] if item.investment else None,
             account=accounts[item.account],
             billing_interval_count=item.billing_interval_count,
             billing_interval_unit=item.billing_interval_unit,
@@ -187,3 +168,11 @@ def _add_goals(session: Session, items: list[GoalCreate]) -> int:
     ]
     session.add_all(new)
     return len(new)
+
+
+def _add_reserve(session: Session, item: ReserveCreate | None) -> int:
+    """Only the start of its history. After that the reserve is changed with commands."""
+    if item is None or session.scalar(select(ReserveEntry.id).limit(1)):
+        return 0
+    session.add(ReserveEntry(entry_date=item.date, amount_paise=item.amount, note=item.note))
+    return 1

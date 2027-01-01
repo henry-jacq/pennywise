@@ -27,7 +27,7 @@ class AllocationPolicy(str, enum.Enum):
     """`allocated` income must be planned to the rupee.
 
     `flexible` income is deliberately excluded from the
-    zero-based constraint and assigned after the fact.
+    zero-based constraint. Closing the month adds it to the reserve.
     """
 
     allocated = "allocated"
@@ -109,8 +109,8 @@ class PlanStatus(str, enum.Enum):
 
 class PlanTargetType(str, enum.Enum):
     category = "category"
-    envelope = "envelope"
     goal = "goal"
+    investment = "investment"
 
 
 class GoalKind(str, enum.Enum):

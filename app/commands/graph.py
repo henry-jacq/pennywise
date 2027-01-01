@@ -27,7 +27,7 @@ def graph_months(
     with SessionLocal() as session:
         totals = month_totals(session, synced_subscriptions(session, today), today, last)
     typer.echo(month_graph(totals))
-    typer.echo("Spending from envelopes is not included.")
+    typer.echo("Spending from the reserve is not included.")
 
 
 @graph_app.command("categories")

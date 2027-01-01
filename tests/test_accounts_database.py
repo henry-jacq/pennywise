@@ -33,6 +33,7 @@ from app.services.planning import (
     load_plan_file,
     save_plan,
 )
+from app.services.reserve import pay_from_reserve
 from app.services.seed import load_seed_file, seed
 from app.services.tags import add_tags, remove_tags, tag_totals, tagged_transactions
 from app.services.transactions import build_transaction
@@ -62,7 +63,8 @@ class BalanceTest(MoneyTestCase):
     def test_every_movement_counts(self):
         self.add("500", income="Example salary")
         self.add("120.50", category="Household", account="Example Bank")
-        self.add("80", envelope="Repairs", account="Example Wallet")
+        expense = self.add("80", category="Household", account="Example Wallet")
+        pay_from_reserve(self.session, expense)  # the money still leaves this account
         self.add("300", to_account="Example Wallet", account="Example Bank")
 
         held = balances(self.session)

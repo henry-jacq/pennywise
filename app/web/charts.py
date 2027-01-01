@@ -1,10 +1,13 @@
 """The graphs of the web page. Each has the exact amounts in its tooltip."""
 
+from datetime import date
+
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 from app.core.money import format_inr
+from app.reports.text import long_date
 from app.services.trends import MonthTotal
 
 # Blue and orange stay apart for colour-blind readers, in both themes.
@@ -57,6 +60,30 @@ def category_chart(rows: list[tuple[str, int]]) -> alt.Chart:
     columns = bars.mark_bar(size=BAR, cornerRadiusEnd=ROUNDED, color=_colors()[0])
     amounts = bars.mark_text(align="left", dx=6, color="gray").encode(text="Amount")
     return (columns + amounts).properties(height=alt.Step(ROW))
+
+
+def reserve_chart(held: dict[date, int]) -> alt.LayerChart:
+    """What the reserve held over time. It stays level until the next day it changes."""
+    data = pd.DataFrame(
+        {
+            "Day": pd.Timestamp(day),
+            "Rupees": paise // 100,
+            "Date": long_date(day),
+            "Amount": format_inr(paise),
+        }
+        for day, paise in held.items()
+    )
+    # Only days it changed have a label, so a short history does not repeat the same date.
+    days = [alt.DateTime(year=day.year, month=day.month, date=day.day) for day in held]
+    axis = alt.Axis(values=days, format="%-d %b %Y", grid=False, labelOverlap="greedy")
+    chart = alt.Chart(data).encode(
+        x=alt.X("Day:T", title=None, axis=axis), y=alt.Y("Rupees:Q", title="Rupees")
+    )
+    color = _colors()[0]
+    area = chart.mark_area(interpolate="step-after", color=color, opacity=0.12)
+    line = chart.mark_line(interpolate="step-after", color=color, strokeWidth=2)
+    points = chart.mark_circle(color=color, size=70, opacity=1).encode(tooltip=["Date", "Amount"])
+    return area + line + points
 
 
 def _colors() -> list[str]:

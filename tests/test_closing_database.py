@@ -6,7 +6,17 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.models import Accrual, AllocationPlan, Envelope, Goal, PlanStatus, Subscription
+from app.models import (
+    Account,
+    AccountType,
+    Accrual,
+    AllocationPlan,
+    Goal,
+    GoalKind,
+    PlanStatus,
+    ReserveEntry,
+    Subscription,
+)
 from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
 from app.services.closing import (
@@ -19,10 +29,11 @@ from app.services.closing import (
     require_open_months,
     summarise_month,
 )
-from app.services.envelopes import spent_since_close
 from app.services.goals import contribute
 from app.services.insights import build_dashboard, large_payments, month_insights
 from app.services.planning import build_plan, load_plan_file, save_plan
+from app.services.reserve import pay_from_reserve, reserve_balance
+from app.services.savings import link_goal, record_transfer, unlink_goal
 from app.services.seed import load_seed_file, seed
 from app.services.transactions import build_transaction, pay_cycle
 from tests.database import DatabaseTestCase
@@ -57,6 +68,16 @@ class CloseMonthTest(DatabaseTestCase):
 
     def spend(self, amount: str, day: date = date(2030, 1, 15), **names: str) -> None:
         self.add(amount, day, account="Example Bank", **names)
+
+    def spend_reserve(self, amount: str, day: date = date(2030, 1, 15)) -> None:
+        entry = TransactionCreate(
+            amount=amount,
+            date=day,
+            category="Household",
+            account="Example Bank",
+            from_reserve=True,
+        )
+        pay_from_reserve(self.session, build_transaction(self.session, entry))
 
     def summarise(self) -> tuple[AllocationPlan, MonthSummary]:
         plan = plan_to_close(self.session, MONTH, AFTER)
@@ -113,14 +134,16 @@ class CloseMonthTest(DatabaseTestCase):
         )
         self.assertEqual([accrual.amount_paise for accrual in summary.accruals], [10_000])
 
-    def test_closing_updates_the_envelope_and_locks_the_month(self):
-        self.spend("150", envelope="Repairs")
+    def test_closing_fills_the_reserve_and_locks_the_month(self):
+        self.add("500", income="Example salary")
         plan, summary = self.summarise()
+        self.assertEqual((summary.reserve_planned, summary.reserve_added), (20_000, 30_050))
         close_month(self.session, plan, summary)
         self.session.flush()
 
-        envelope = self.session.scalars(select(Envelope)).one()
-        self.assertEqual(envelope.current_balance_paise, 20_000 - 15_000)
+        entry = self.session.scalars(select(ReserveEntry).where(ReserveEntry.month == MONTH)).one()
+        self.assertEqual((entry.entry_date, entry.amount_paise), (date(2030, 1, 31), 30_050))
+        self.assertEqual(reserve_balance(self.session), 200_000 + 30_050)
         self.assertEqual(plan.status, PlanStatus.closed)
         accruals = self.session.scalars(select(Accrual)).all()
         self.assertEqual(sorted(a.amount_paise for a in accruals), [9_950, 10_000])
@@ -134,20 +157,21 @@ class CloseMonthTest(DatabaseTestCase):
                 change()
         require_open_month(self.session, AFTER)
 
-    def test_envelope_spending_counts_until_its_month_is_closed(self):
-        envelope = self.session.scalars(select(Envelope)).one()
-        self.assertEqual(spent_since_close(self.session)[envelope.id], 0)
-
-        self.spend("150", envelope="Repairs")
-        self.spend("20", day=AFTER, envelope="Repairs")
+    def test_spending_from_the_reserve_counts_at_once_and_only_once(self):
+        self.spend_reserve("150")
+        self.spend_reserve("20", day=AFTER)
         self.spend("5", category="Household")
-        self.assertEqual(spent_since_close(self.session)[envelope.id], 17_000)
+        self.assertEqual(reserve_balance(self.session), 200_000 - 17_000)
 
-        close_month(self.session, *self.summarise())
-        self.assertEqual(spent_since_close(self.session)[envelope.id], 2_000)
+        plan, summary = self.summarise()
+        close_month(self.session, plan, summary)
+
+        # 5 spent and 199.50 for the subscriptions, without any income.
+        self.assertEqual((summary.reserve_spent, summary.reserve_added), (15_000, -20_450))
+        self.assertEqual(reserve_balance(self.session), 200_000 - 17_000 - 20_450)
 
     def test_closed_month_keeps_its_final_numbers(self):
-        self.spend("150", envelope="Repairs")
+        self.spend_reserve("150")
         plan, before = self.summarise()
         close_month(self.session, plan, before)
         self.session.flush()
@@ -155,22 +179,24 @@ class CloseMonthTest(DatabaseTestCase):
         # February is closed too, and an old payment is recorded, after January was finished.
         self.plan_file.month = "2030-02"
         save_plan(self.session, build_plan(self.session, self.plan_file))
-        self.spend("30", day=date(2030, 2, 10), envelope="Repairs")
+        self.spend_reserve("30", day=date(2030, 2, 10))
         february = plan_to_close(self.session, "2030-02", date(2030, 3, 1))
         close_month(
             self.session, february, summarise_month(self.session, february, self.subscriptions)
         )
         for subscription in self.subscriptions:
-            pay_cycle(next_open_cycle(subscription), 5_000, date(2030, 1, 31))
+            pay_cycle(self.session, next_open_cycle(subscription), 5_000, date(2030, 1, 31))
         self.session.flush()
 
         plan = finished_plan(self.session, MONTH, date(2030, 3, 1))
         after = summarise_month(self.session, plan, self.subscriptions)
         self.assertEqual(after.categories, before.categories)
-        self.assertEqual([e.balance for e in after.envelopes], [20_000 - 15_000])
-        self.assertEqual([e.balance for e in before.envelopes], [20_000 - 15_000])
+        self.assertEqual((before.reserve_spent, before.reserve_added), (15_000, -19_950))
+        self.assertEqual((after.reserve_spent, after.reserve_added), (15_000, -19_950))
         february_now = summarise_month(self.session, february, self.subscriptions)
-        self.assertEqual([e.balance for e in february_now.envelopes], [5_000 + 20_000 - 3_000])
+        # The magazine costs 100 in February. The music was not paid when it was closed.
+        self.assertEqual((february_now.reserve_spent, february_now.reserve_added), (3_000, -10_000))
+        self.assertEqual(reserve_balance(self.session), 200_000 - 15_000 - 19_950 - 3_000 - 10_000)
 
     def test_insights_compare_with_the_month_before(self):
         def insights():
@@ -263,14 +289,6 @@ class CloseMonthTest(DatabaseTestCase):
             [(c.subscription.name, c.due_date) for c in found], [("Magazine", date(2031, 1, 1))]
         )
 
-    def test_overspent_envelope_stops_the_close(self):
-        self.spend("250", envelope="Repairs")
-        plan, summary = self.summarise()
-
-        with self.assertRaisesRegex(ValueError, "'Repairs' is short by ₹50.00"):
-            close_month(self.session, plan, summary)
-        self.assertEqual(plan.status, PlanStatus.active)
-
     def test_month_must_be_over_and_planned(self):
         with self.assertRaisesRegex(ValueError, "not over yet"):
             plan_to_close(self.session, MONTH, date(2030, 1, 31))
@@ -287,11 +305,63 @@ class CloseMonthTest(DatabaseTestCase):
 
     def test_next_months_payment_made_early_costs_nothing_yet(self):
         music = next(s for s in self.subscriptions if s.name == "Music streaming")
-        pay_cycle(next_open_cycle(music), 9_950, date(2030, 1, 30))
+        pay_cycle(self.session, next_open_cycle(music), 9_950, date(2030, 1, 30))
         self.session.flush()
 
         _, summary = self.summarise()
         self.assertEqual(sum(a.amount_paise for a in summary.accruals), 9_950 + 10_000)
+
+    def add_fund(self) -> tuple[Account, Goal]:
+        fund = Account(name="Fund", type=AccountType.broker)
+        shares = Goal(name="Shares", kind=GoalKind.investment, target_amount_paise=900_000)
+        self.session.add_all([fund, shares])
+        self.session.flush()
+        return fund, shares
+
+    def move(self, amount: str, source: str, target: str) -> None:
+        entry = TransactionCreate(
+            amount=amount, date=date(2030, 1, 15), account=source, to_account=target
+        )
+        record_transfer(self.session, build_transaction(self.session, entry))
+        self.session.flush()
+
+    def test_investments_of_the_month_are_compared(self):
+        self.add_fund()
+        for line in self.plan_file.lines:
+            if line.goal:
+                line.goal, line.investment = None, "Fund"
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+        self.move("300", "Example Bank", "Fund")
+        self.move("40", "Fund", "Example Bank")
+        self.move("70", "Example Bank", "Example Wallet")
+
+        _, summary = self.summarise()
+
+        self.assertEqual(
+            [(i.name, i.planned, i.added) for i in summary.investments], [("Fund", 50_000, 26_000)]
+        )
+        self.assertEqual(summary.goals, [])
+        self.assertEqual(summary.reserve_added, -19_950 - 26_000)
+
+    def test_invested_money_is_listed_once_whatever_is_linked_later(self):
+        fund, shares = self.add_fund()
+        link_goal(self.session, shares, fund)
+        self.move("300", "Example Bank", "Fund")
+        self.move("40", "Fund", "Example Bank")
+        plan, before = self.summarise()
+        self.assertEqual(
+            [(goal.name, goal.added) for goal in before.goals],
+            [("Rainy day fund", 0), ("Shares", 26_000)],
+        )
+        self.assertEqual(before.investments, [])
+        close_month(self.session, plan, before)
+        self.session.flush()
+
+        unlink_goal(self.session, shares)
+        self.session.flush()
+
+        after = summarise_month(self.session, plan, self.subscriptions)
+        self.assertEqual((after.goals, after.investments), (before.goals, before.investments))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from app.models import Account, AccountType, Goal, GoalContribution, GoalKind, T
 from app.schemas import TransactionCreate
 from app.services.accounts import record_value
 from app.services.goals import contribute
+from app.services.reserve import add_to_reserve
 from app.services.savings import (
     goal_progress,
     link_goal,
@@ -28,12 +29,12 @@ class SavingsTestCase(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.fund = Account(name="Fund", type=AccountType.broker, opening_balance_paise=40_000)
-        self.reserve = self.add_goal("Reserve", GoalKind.emergency_fund, saved=5_000)
+        self.emergency = self.add_goal("Emergency", GoalKind.emergency_fund, saved=5_000)
         self.shares = self.add_goal("Shares", GoalKind.investment, saved=1_000)
         self.gold = self.add_goal("Gold", GoalKind.investment, saved=2_000)
         self.bicycle = self.add_goal("Bicycle", GoalKind.purchase, saved=3_000)
         self.shares.account = self.fund
-        self.session.add_all([self.fund, self.reserve, self.shares, self.gold, self.bicycle])
+        self.session.add_all([self.fund, self.emergency, self.shares, self.gold, self.bicycle])
         self.session.flush()
 
     def add_goal(self, name: str, kind: GoalKind, saved: int) -> Goal:
@@ -49,17 +50,36 @@ class SavingsTest(SavingsTestCase):
 
         percent = {p.goal.name: p.percent for p in goal_progress(self.session, JANUARY)}
 
-        self.assertEqual(percent, {"Bicycle": 3, "Gold": 2, "Reserve": 5, "Shares": 60})
+        self.assertEqual(percent, {"Bicycle": 3, "Emergency": 5, "Gold": 2, "Shares": 60})
 
     def test_every_amount_is_counted_once(self):
+        add_to_reserve(self.session, 900, JANUARY, None)
+
         savings = savings_overview(self.session, JANUARY)
 
-        self.assertEqual([p.goal.name for p in savings.set_aside], ["Reserve"])
+        self.assertEqual(savings.reserve, 900)
+        self.assertEqual([p.goal.name for p in savings.set_aside], ["Emergency"])
         self.assertEqual(
             [(asset.name, asset.value) for asset in savings.assets],
             [("Fund", 40_000), ("Gold", 2_000)],
         )
-        self.assertEqual(savings.total, 47_000)
+        self.assertEqual(savings.total, 47_900)
+
+    def test_overdrawn_reserve_lowers_the_total(self):
+        add_to_reserve(self.session, -900, JANUARY, None)
+
+        self.assertEqual(savings_overview(self.session, JANUARY).total, 46_100)
+
+    def test_emergency_fund_is_filled_first(self):
+        def unfinished() -> str | None:
+            fund = savings_overview(self.session, JANUARY).unfinished_fund
+            return fund.goal.name if fund else None
+
+        self.assertEqual(unfinished(), "Emergency")
+        contribute(self.emergency, 95_000, JANUARY)
+        self.assertIsNone(unfinished())
+        self.emergency.is_active = False
+        self.assertIsNone(unfinished())
 
     def test_purchases_are_kept_apart(self):
         purchases = purchase_goals(goal_progress(self.session, JANUARY))
@@ -67,12 +87,13 @@ class SavingsTest(SavingsTestCase):
         self.assertEqual([p.goal.name for p in purchases], ["Bicycle"])
 
     def test_earlier_day_leaves_out_what_came_later(self):
-        contribute(self.reserve, 500, FEBRUARY)
+        contribute(self.emergency, 500, FEBRUARY)
+        add_to_reserve(self.session, 900, FEBRUARY, None)
         record_value(self.session, self.fund, 60_000, FEBRUARY, "Market went up")
         self.session.flush()
 
         self.assertEqual(savings_overview(self.session, JANUARY).total, 47_000)
-        self.assertEqual(savings_overview(self.session, FEBRUARY).total, 67_500)
+        self.assertEqual(savings_overview(self.session, FEBRUARY).total, 68_400)
 
     def test_unused_account_counts_only_while_a_goal_needs_it(self):
         self.fund.is_active = False

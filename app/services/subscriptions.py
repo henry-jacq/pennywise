@@ -6,6 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    Account,
+    AccountType,
     CycleStatus,
     PriceChangeReason,
     Subscription,
@@ -29,6 +31,16 @@ def synced_subscription(session: Session, name: str, today: date) -> Subscriptio
     subscription = find_by_name(session, Subscription, name)
     sync_cycles(subscription, today)
     return subscription
+
+
+def only_paying_account(session: Session) -> Account:
+    """The account to use when none is named. Investments receive money, so they do not count."""
+    query = select(Account).where(Account.is_active, Account.type != AccountType.broker)
+    accounts = list(session.scalars(query.order_by(Account.name)))
+    if len(accounts) != 1:
+        names = ", ".join(account.name for account in accounts)
+        raise ValueError(f"choose the account that pays with --account. Known: {names or 'none'}")
+    return accounts[0]
 
 
 def pause(subscription: Subscription, today: date) -> None:

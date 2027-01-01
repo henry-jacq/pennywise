@@ -17,6 +17,7 @@ from app.services.closing import (
     cost_sources,
     is_category_spending,
 )
+from app.services.reserve import ReserveStep, reserve_balance
 from app.services.savings import goal_progress, savings_overview
 from app.services.transactions import transactions_in
 
@@ -48,7 +49,7 @@ class MonthChange:
 def month_totals(
     session: Session, subscriptions: list[Subscription], today: date, count: int
 ) -> list[MonthTotal]:
-    """The last months, oldest first. Spending from envelopes is not included."""
+    """The last months, oldest first. Spending from the reserve is not included."""
     months = [month_of(add_months(today, -offset)) for offset in reversed(range(count))]
     return [
         MonthTotal(
@@ -127,8 +128,22 @@ def goal_changes(session: Session, today: date) -> dict[int, Change]:
     }
 
 
+def reserve_change(session: Session, today: date) -> Change:
+    """What the reserve holds, next to the end of last month."""
+    before = reserve_balance(session, end_of_last_month(today))
+    return Change(reserve_balance(session, today), before)
+
+
+def reserve_by_day(history: list[ReserveStep], today: date) -> dict[date, int]:
+    """What the reserve held at the end of each day it changed, and what it holds today."""
+    held = {step.entry.entry_date: step.balance for step in history}
+    if held and today > max(held):
+        held[today] = history[-1].balance
+    return held
+
+
 def savings_change(session: Session, today: date) -> Change:
-    """All savings and investments together, next to the end of last month."""
+    """The reserve, emergency fund and investments together, next to the end of last month."""
     before = savings_overview(session, end_of_last_month(today))
     return Change(savings_overview(session, today).total, before.total)
 

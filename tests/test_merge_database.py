@@ -1,5 +1,6 @@
 """Merges the changes of two devices against Postgres. Both use the real services to make them."""
 
+import json
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -15,26 +16,28 @@ from app.models import (
     BillingCycle,
     CategoryKind,
     CycleStatus,
-    Envelope,
     ExpenseCategory,
     Goal,
     GoalKind,
+    ReserveEntry,
     Transaction,
 )
 from app.schemas import PlanFile, TransactionCreate
-from app.services.assigning import assign, money_to_assign
 from app.services.billing import next_open_cycle
 from app.services.closing import close_month, plan_to_close, summarise_month
+from app.services.giving import give, take_back
 from app.services.goals import contribute
 from app.services.lookup import find_by_name
 from app.services.planning import build_plan, line_name, load_plan_file, save_plan
+from app.services.reserve import pay_from_reserve, reserve_balance
 from app.services.savings import link_goal, record_transfer
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscription, synced_subscriptions
-from app.services.sync import Shared, compare, latest, read_versions, sync
+from app.services.sync import Shared, Version, compare, latest, read_versions, sync
 from app.services.transactions import build_transaction, delete_transaction, pay_cycle
 from app.services.transfer import clear_data, import_data
 from tests.database import DatabaseTestCase
+from tests.envelopes import with_envelopes
 
 ROOT = Path(__file__).parent.parent
 TODAY = date(2026, 2, 1)
@@ -77,7 +80,7 @@ class MergeTest(DatabaseTestCase):
 
     def pay_music(self) -> None:
         music = synced_subscription(self.session, "Music streaming", TODAY)
-        pay_cycle(next_open_cycle(music), 9_950, TODAY)
+        pay_cycle(self.session, next_open_cycle(music), 9_950, TODAY)
         self.session.flush()
 
     def save_plan(self, change: Callable[[PlanFile], None] = lambda plan: None) -> None:
@@ -150,30 +153,34 @@ class MergeTest(DatabaseTestCase):
 
         self.assertEqual(self.notes(), ["laptop"])
 
-    def test_plan_points_at_the_right_new_category(self):
-        def add_category(name: str) -> None:
-            self.session.add(ExpenseCategory(name=name, kind=CategoryKind.essential))
+    def test_plan_points_at_the_right_new_names(self):
+        def add_names(category: str, investment: str) -> None:
+            self.session.add(ExpenseCategory(name=category, kind=CategoryKind.essential))
+            self.session.add(Account(name=investment, type=AccountType.broker))
             self.session.flush()
 
-        def plan_with_books() -> None:
-            add_category("Books")
-            self.save_plan(lambda plan: setattr(plan.lines[0], "category", "Books"))
+        def use_new_names(plan: PlanFile) -> None:
+            plan.lines[0].category = "Books"
+            plan.lines[-1].goal, plan.lines[-1].investment = None, "Gold"
 
-        self.on_phone(plan_with_books)
-        add_category("Pets")
+        def plan_with_new_names() -> None:
+            add_names("Books", "Gold")
+            self.save_plan(use_new_names)
+
+        self.on_phone(plan_with_new_names)
+        add_names("Pets", "Shares")
         self.sync("laptop")
 
         plan = self.session.scalars(select(AllocationPlan)).one()
         names = {line_name(self.session, line) for line in plan.lines}
-        self.assertIn("Books", names)
-        self.assertNotIn("Pets", names)
+        self.assertEqual(names, {"Books", "Entertainment", "Gold"})
 
     def test_same_plan_saved_twice_is_one_plan(self):
         self.on_phone(self.save_plan)
         self.save_plan()
         self.sync("laptop")
 
-        self.assertEqual(len(self.session.scalars(select(AllocationPlan)).one().lines), 4)
+        self.assertEqual(len(self.session.scalars(select(AllocationPlan)).one().lines), 3)
 
     def test_different_plans_for_one_month_are_refused(self):
         def move_100(plan: PlanFile) -> None:
@@ -188,7 +195,7 @@ class MergeTest(DatabaseTestCase):
     def test_paying_the_same_subscription_twice_is_refused(self):
         self.on_phone(self.pay_music)
         music = synced_subscription(self.session, "Music streaming", TODAY)
-        pay_cycle(next_open_cycle(music), 10_000, TODAY)
+        pay_cycle(self.session, next_open_cycle(music), 10_000, TODAY)
 
         self.assert_refused("both changed .* in billing cycles")
         newest = latest(read_versions(self.folder))
@@ -208,25 +215,69 @@ class MergeTest(DatabaseTestCase):
 
         self.assert_refused("closed a month")
 
-    def test_assignments_of_both_devices_stay_linked(self):
-        self.save_plan()
-        plan = plan_to_close(self.session, "2030-01", date(2030, 2, 1))
-        close_month(self.session, plan, summarise_month(self.session, plan, []))
-        plan.left_over_paise = 100_000
-        self.sync("laptop")
-        fund = find_by_name(self.session, Goal, "Rainy day fund")
-        repairs = find_by_name(self.session, Envelope, "Repairs")
-
-        self.on_phone(lambda: assign(self.session, 10_000, fund, date(2030, 2, 2)))
-        assign(self.session, 20_000, repairs, date(2030, 2, 2))
+    def test_reserve_entries_of_both_devices_stay_linked(self):
+        bank = find_by_name(self.session, Account, "Example Bank")
+        fund = Account(name="Fund", type=AccountType.broker)
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        self.session.add(fund)
         self.session.flush()
         self.sync("laptop")
 
-        self.assertEqual(money_to_assign(self.session), 100_000 - 30_000)
-        [contribution] = fund.contributions
-        self.assertEqual(contribution.assignment.goal, fund)
-        self.assertEqual(contribution.assignment.amount_paise, 10_000)
-        self.assertEqual(repairs.current_balance_paise, 20_000 + 20_000)
+        def spend_reserve() -> None:
+            entry = TransactionCreate(
+                amount="50", date=TODAY, category="Household", account="Example Bank", note="phone"
+            )
+            pay_from_reserve(self.session, build_transaction(self.session, entry))
+
+        def give_and_spend() -> None:
+            give(self.session, 10_000, goal, TODAY, note="phone")
+            spend_reserve()
+
+        self.on_phone(give_and_spend)
+        give(self.session, 20_000, fund, TODAY, bank, "laptop")
+        self.spend("5", "laptop")
+        self.sync("laptop")
+
+        self.assertEqual(reserve_balance(self.session), 200_000 - 10_000 - 5_000 - 20_000)
+        entries = {e.amount_paise: e for e in self.session.scalars(select(ReserveEntry))}
+        gift, expense, invested = entries[-10_000], entries[-5_000], entries[-20_000]
+        self.assertEqual((gift.contribution.goal, gift.contribution.amount_paise), (goal, 10_000))
+        self.assertEqual(goal.current_amount_paise, 10_000)
+        self.assertEqual(expense.transaction.description, "phone")
+        self.assertEqual(invested.transaction.counter_account, fund)
+        self.assertEqual(invested.transaction.amount_paise, 20_000)
+
+    def test_device_that_still_has_envelopes_is_combined(self):
+        [version] = read_versions(self.folder)
+        old_data = with_envelopes(version.data)
+        self.write_old(version, old_data)
+        clear_data(self.session)
+        [version] = read_versions(self.folder)
+        import_data(self.session, version.data)
+        self.sync("laptop")
+        self.assertEqual(len(read_versions(self.folder)), 1)  # both hold the same rows
+
+        paid = old_data["transactions"][0]
+        old_data["transactions"].append(
+            paid | {"id": paid["id"] + 1, "envelope_id": 1, "amount_paise": 3_000}
+        )
+        phone = version.model_copy(
+            update={"id": "f" * 32, "replaces": [version.id], "device": "phone"}
+        )
+        self.write_old(phone, old_data)
+        give(self.session, 10_000, find_by_name(self.session, Goal, "Rainy day fund"), TODAY)
+        self.session.flush()
+        self.sync("laptop")
+
+        self.assertEqual(reserve_balance(self.session), 200_000 - 3_000 - 10_000)
+        self.assertEqual(
+            find_by_name(self.session, Goal, "Rainy day fund").current_amount_paise, 10_000
+        )
+
+    def write_old(self, version: Version, data: dict[str, list[dict[str, object]]]) -> None:
+        content = json.loads(version.model_dump_json()) | {"data": data}
+        path = self.folder / f"{version.id}.json"
+        path.write_text(json.dumps(content), encoding="utf-8")
 
     def test_transfers_of_both_devices_keep_their_goal_entries(self):
         def invest(amount: str) -> None:

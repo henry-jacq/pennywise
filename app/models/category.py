@@ -32,7 +32,6 @@ class ExpenseCategory(TimestampMixin, Base):
     children: Mapped[List["ExpenseCategory"]] = relationship(
         back_populates="parent"
     )
-    envelopes: Mapped[List["Envelope"]] = relationship(back_populates="category")
     subscriptions: Mapped[List["Subscription"]] = relationship(
         back_populates="category"
     )

@@ -3,15 +3,17 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from textwrap import wrap
 
 from app.core.money import format_inr
 from app.core.months import month_bounds
-from app.models import BillingCycle, LapseImpact, Transaction, TxnDirection
+from app.models import BillingCycle, LapseImpact, ReserveEntry, Transaction, TxnDirection
 from app.services.accounts import ValueEdit
 from app.services.alerts import Alert
-from app.services.closing import MonthSummary
+from app.services.closing import MonthSummary, SetAside
 from app.services.goals import GoalProgress
 from app.services.insights import Dashboard, MonthInsights
+from app.services.reserve import ReserveStep
 from app.services.savings import Asset, Savings
 
 LAPSE_NOTES = {
@@ -20,11 +22,15 @@ LAPSE_NOTES = {
     LapseImpact.service_stops: "the service stops",
     LapseImpact.none: "",
 }
+# Notes in the reserve's history start below the date and fit in a terminal of the usual width.
+NOTE_INDENT, NOTE_WIDTH = " " * 7, 80
 SIGNS = {TxnDirection.inflow: "+", TxnDirection.outflow: "-", TxnDirection.transfer: ""}
 
 
 @dataclass
 class Row:
+    """`is_overspent` also marks savings that money was taken out of."""
+
     name: str
     amounts: list[int]
     is_overspent: bool = False
@@ -58,40 +64,42 @@ class NextSteps:
 
 
 def month_sections(summary: MonthSummary) -> list[Section]:
-    """Sections without rows are left out."""
     income = _planned_row("Income", summary.income_planned, summary.income_received)
     spending = [
         _planned_row(c.name, c.planned, c.actual, is_overspent=c.actual > c.planned)
         for c in summary.categories
     ]
-    goals = [_planned_row(goal.name, goal.planned, goal.added) for goal in summary.goals]
-    envelopes = [
-        Row(e.envelope.name, [e.added, e.spent, e.balance], is_overspent=e.balance < 0)
-        for e in summary.envelopes
+    reserve = SetAside("Reserve", summary.reserve_planned, summary.reserve_added)
+    savings = [
+        Row(s.name, [s.planned, s.added, s.added - s.planned], is_overspent=s.added < 0)
+        for s in [reserve, *summary.goals, *summary.investments]
     ]
-    sections = [
+    return [
         Section("Budget", ["Planned", "Actual", "Left"], [income, *spending]),
-        Section("Goals", ["Planned", "Added", "Left"], goals),
-        Section("Envelopes", ["Added", "Spent", "Balance"], envelopes),
+        Section("Savings", ["Planned", "Added", "Difference"], savings),
     ]
-    return [section for section in sections if section.rows]
 
 
 def month_notes(summary: MonthSummary) -> list[str]:
     notes = [f"Unpaid: {c.subscription.name}, due {long_date(c.due_date)}" for c in summary.unpaid]
-    return [*_left_over_note(summary), *notes]
+    return [*_reserve_notes(summary), *notes]
 
 
-def _left_over_note(summary: MonthSummary) -> list[str]:
-    total = summary.left_over + summary.flexible_received
-    if total < 0:
-        return [f"You used {format_inr(-total)} more than you received."]
-    if total == 0:
-        return []
-    note = f"Left over: {format_inr(total)}"
-    if summary.flexible_received:
-        note += f", including {format_inr(summary.flexible_received)} of flexible income"
-    return [note]
+def _reserve_notes(summary: MonthSummary) -> list[str]:
+    notes = []
+    added = summary.reserve_added
+    if added < 0:
+        notes.append(
+            f"You used {format_inr(-added)} more than you received, so the reserve pays for it."
+        )
+    if added > 0:
+        note = f"Left over for the reserve: {format_inr(added)}"
+        if 0 < summary.flexible_received <= added:
+            note += f", including {format_inr(summary.flexible_received)} of flexible income"
+        notes.append(note)
+    if summary.reserve_spent:
+        notes.append(f"Paid from the reserve: {format_inr(summary.reserve_spent)}")
+    return notes
 
 
 def month_report(summary: MonthSummary) -> str:
@@ -133,7 +141,8 @@ def _goal_block(goals: list[GoalProgress]) -> Block:
 
 
 def _savings_block(savings: Savings) -> Block:
-    lines = [
+    lines = [("Reserve", format_inr(savings.reserve))]
+    lines += [
         (p.goal.name, f"{format_inr(p.saved)}, {_share_of_goal(p)}") for p in savings.set_aside
     ]
     lines += [(asset.name, _describe_asset(asset)) for asset in savings.assets]
@@ -175,13 +184,10 @@ def _payment_block(cycles: list[BillingCycle]) -> Block:
 
 def next_steps(insights: MonthInsights) -> NextSteps:
     month = month_name(insights.month)
-    if insights.is_closed and insights.to_assign > 0:
-        give = Step(
-            f"Give the left over {format_inr(insights.to_assign)} to a goal or an envelope.",
-            'pennywise assign AMOUNT --goal "NAME"',
-        )
-        return NextSteps(f"{month} is closed. One thing is left to do:", [give])
     if insights.is_closed:
+        advice = reserve_advice(insights.savings)
+        if advice:
+            return NextSteps(f"{month} is closed. Your reserve can do more:", [advice])
         return NextSteps(f"{month} is closed. There is nothing left to do.", [])
     steps = [
         Step(
@@ -197,14 +203,6 @@ def next_steps(insights: MonthInsights) -> NextSteps:
                 'pennywise subs pay "NAME"',
             )
         )
-    for result in insights.short_envelopes:
-        steps.append(
-            Step(
-                f"The {result.envelope.name} envelope is {format_inr(-result.balance)} short. "
-                "Give it more money in your plan file, then save the plan.",
-                "pennywise plan save FILE",
-            )
-        )
     steps.append(
         Step(
             "Does everything look right? Close the month. This is final, so do it last.",
@@ -212,6 +210,30 @@ def next_steps(insights: MonthInsights) -> NextSteps:
         )
     )
     return NextSteps(f"Before you close {month}:", steps)
+
+
+def reserve_advice(savings: Savings) -> Step | None:
+    """What to do with the reserve: fill the emergency fund first, then try new investments."""
+    if savings.reserve <= 0:
+        return None
+    held = format_inr(savings.reserve)
+    fund = savings.unfinished_fund
+    if fund:
+        return Step(
+            f"The reserve holds {held}, and {fund.goal.name} is at {fund.percent}%. "
+            "Build that up first.",
+            f'pennywise reserve give AMOUNT --goal "{fund.goal.name}"',
+        )
+    if not any(asset.holding for asset in savings.assets):
+        return Step(
+            f"The reserve holds {held}. You could try an investment with a part of it. "
+            "Add one first.",
+            'pennywise invest add "NAME"',
+        )
+    return Step(
+        f"The reserve holds {held}. You could try an investment with a part of it.",
+        'pennywise reserve give AMOUNT --invest "NAME" --account "YOUR BANK"',
+    )
 
 
 def month_email_text(summary: MonthSummary, insights: MonthInsights) -> str:
@@ -233,9 +255,9 @@ def dashboard_text(dashboard: Dashboard, today: date) -> str:
         _payment_block(dashboard.large_payments),
     ]
     blocks += [_block_text(block) for block in details if block.lines]
-    if dashboard.to_assign > 0:
-        amount = format_inr(dashboard.to_assign)
-        blocks.append(f"Money to assign\n{amount} is left over. See: pennywise assign")
+    advice = reserve_advice(dashboard.savings)
+    if advice:
+        blocks.append(f"What to do next\n{advice.text}\n  {advice.command}")
     return "\n\n".join(blocks)
 
 
@@ -250,15 +272,13 @@ def _block_text(block: Block) -> str:
 
 
 def savings_text(savings: Savings) -> str:
-    blocks = []
+    blocks = [_amount_line("Reserve", savings.reserve)]
     if savings.set_aside:
         lines = [_amount_line(p.goal.name, p.saved, _of_target(p)) for p in savings.set_aside]
         blocks.append("\n".join(["Savings", *lines]))
     if savings.assets:
         lines = [line for asset in savings.assets for line in _asset_lines(asset)]
         blocks.append("\n".join(["Investments", *lines]))
-    if not blocks:
-        return "No savings or investments yet."
     blocks.append(_amount_line("Total", savings.total))
     return "\n\n".join([*blocks, *_link_hint(savings)])
 
@@ -326,10 +346,54 @@ def describe_transaction(transaction: Transaction) -> str:
     details = [transaction_target(transaction), f"[{transaction.account.name}]"]
     if transaction.description:
         details.append(transaction.description)
+    if transaction.reserve_entry:
+        details.append("(from the reserve)")
     if transaction.spread_months:
         details.append(f"(spread over {transaction.spread_months} months)")
     details += [f"#{tag}" for tag in transaction.tags or []]
     return f"{transaction.id:>5}  {transaction.txn_date}  {amount:>15}  {'  '.join(details)}"
+
+
+def reserve_history_text(steps: list[ReserveStep]) -> str:
+    """One line per entry, with its note below it so that a long one leaves the columns intact."""
+    lines = [f"{'No.':>5}  {'Date':<10}  {'Change':>14}  {'Reserve':>14}"]
+    for step in steps:
+        entry = step.entry
+        change, balance = _signed_inr(entry.amount_paise), format_inr(step.balance)
+        reason = _reserve_reason(entry) or "entered by hand"
+        lines.append(f"{entry.id:>5}  {entry.entry_date}  {change:>14}  {balance:>14}  {reason}")
+        lines += wrap(
+            _reserve_note(entry),
+            NOTE_WIDTH,
+            initial_indent=NOTE_INDENT,
+            subsequent_indent=NOTE_INDENT,
+        )
+    return "\n".join(lines)
+
+
+def describe_reserve_entry(entry: ReserveEntry) -> str:
+    """Where the money came from or went, and why."""
+    details = [_reserve_reason(entry), _reserve_note(entry)]
+    return "  ".join(filter(None, details)) or "entered by hand"
+
+
+def _reserve_note(entry: ReserveEntry) -> str:
+    """An expense has its own description, so its entry has no note."""
+    expense = entry.transaction
+    if expense and expense.direction == TxnDirection.outflow:
+        return expense.description or ""
+    return entry.note or ""
+
+
+def _reserve_reason(entry: ReserveEntry) -> str:
+    if entry.month:
+        result = "left over" if entry.amount_paise > 0 else "used more than it received"
+        return f"{month_name(entry.month)} {result}"
+    if entry.contribution:
+        return f"{'from' if entry.amount_paise > 0 else 'to'} {entry.contribution.goal.name}"
+    if entry.transaction:
+        return transaction_target(entry.transaction)
+    return ""
 
 
 def transaction_target(transaction: Transaction) -> str:
@@ -337,9 +401,8 @@ def transaction_target(transaction: Transaction) -> str:
     if transaction.income_source:
         return transaction.income_source.name
     if transaction.counter_account:
-        return f"to {transaction.counter_account.name}"
-    if transaction.envelope:
-        return f"{transaction.envelope.name} (envelope)"
+        sip = f"{transaction.subscription.name} " if transaction.subscription else ""
+        return f"{sip}to {transaction.counter_account.name}"
     if transaction.subscription:
         return transaction.subscription.name
     return transaction.category.name
@@ -355,10 +418,13 @@ def signed_percent(now: int, before: int) -> str:
 
 def signed_change(now: int, before: int) -> str:
     """Such as +₹120.00 (+12%)."""
-    change = now - before
-    amount = f"{'+' if change > 0 else ''}{format_inr(change)}"
+    amount = _signed_inr(now - before)
     percent = signed_percent(now, before)
     return f"{amount} ({percent})" if percent else amount
+
+
+def _signed_inr(paise: int) -> str:
+    return f"{'+' if paise > 0 else ''}{format_inr(paise)}"
 
 
 def month_name(month: str) -> str:

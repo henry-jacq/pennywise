@@ -19,6 +19,7 @@ from app.models import (
 from app.schemas import TransactionCreate
 from app.reports.text import describe_transaction
 from app.services.closing import require_open_months
+from app.services.reserve import pay_from_reserve, reserve_balance
 from app.services.savings import record_transfer
 from app.services.subscriptions import synced_subscriptions
 from app.services.transactions import (
@@ -39,7 +40,6 @@ Text = str | None
 def tx_add(
     amount: Annotated[str, typer.Argument(help="Amount in rupees.")],
     category: Annotated[Text, typer.Option(help="Money spent on a category.")] = None,
-    envelope: Annotated[Text, typer.Option(help="Money spent from an envelope.")] = None,
     income: Annotated[Text, typer.Option(help="Money received from an income source.")] = None,
     to: Annotated[Text, typer.Option(help="Money moved to another account.")] = None,
     account: Annotated[
@@ -50,33 +50,41 @@ def tx_add(
     months: Annotated[
         int | None, typer.Option(help="Spread the cost over this many months, starting now.")
     ] = None,
+    from_reserve: Annotated[
+        bool, typer.Option("--from-reserve", help="Pay it from the reserve, not from this month.")
+    ] = False,
     tag: Annotated[
         list[str] | None, typer.Option(help="A label, such as goa-trip. Can be given twice.")
     ] = None,
 ) -> None:
-    """Record one transaction. Give one of --category, --envelope, --income or --to."""
+    """Record one transaction. Give one of --category, --income or --to."""
     entry = TransactionCreate(
         amount=amount,
         date=on.date() if on else date.today(),
         category=category,
-        envelope=envelope,
         income=income,
         to_account=to,
         account=account,
         note=note,
         spread_months=months,
         tags=tag or [],
+        from_reserve=from_reserve,
     )
     with SessionLocal.begin() as session:
         transaction = build_transaction(session, entry)
         require_open_months(session, transaction)
-        # An expense that is spread already has its monthly cost, so it is no subscription.
-        may_be_subscription = entry.category and not entry.spread_months
+        if entry.from_reserve:
+            pay_from_reserve(session, transaction)
+        # A spread expense has its monthly cost already, and the reserve pays no subscriptions.
+        may_be_subscription = not (entry.income or entry.spread_months or entry.from_reserve)
         cycle = _ask_for_payment(session, transaction) if may_be_subscription else None
         if cycle:
             settle_cycle(cycle, transaction)
         goals = [entry.goal.name for entry in record_transfer(session, transaction)]
+        held = reserve_balance(session)
     typer.echo(f"Saved {format_inr(entry.amount)} on {entry.date}.")
+    if entry.from_reserve:
+        typer.echo(f"The reserve holds {format_inr(held)} now.")
     for goal in goals:
         typer.echo(f"This also counts for your goal {goal}.")
 

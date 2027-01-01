@@ -6,9 +6,17 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.models import Account, CycleStatus, Subscription, Transaction, TxnDirection
+from app.models import (
+    Account,
+    AccountType,
+    CycleStatus,
+    Subscription,
+    Transaction,
+    TxnDirection,
+)
 from app.schemas import TransactionCreate
 from app.services.billing import next_open_cycle, sync_cycles
+from app.services.lookup import find_by_name
 from app.services.seed import load_seed_file, seed
 from app.services.subscriptions import synced_subscription
 from app.services.transactions import (
@@ -47,7 +55,6 @@ class TransactionDatabaseTest(DatabaseTestCase):
     def test_target_decides_the_direction(self):
         cases = [
             ({"category": "Household", "account": "Example Bank"}, TxnDirection.outflow),
-            ({"envelope": "Repairs", "account": "Example Bank"}, TxnDirection.outflow),
             ({"income": "Example salary"}, TxnDirection.inflow),
             ({"to_account": "Example Wallet", "account": "Example Bank"}, TxnDirection.transfer),
         ]
@@ -61,12 +68,22 @@ class TransactionDatabaseTest(DatabaseTestCase):
     def test_unclear_names_are_rejected(self):
         cases = [
             ({"category": "Nope", "account": "Example Bank"}, "'Nope' not found"),
-            ({"category": "Household"}, "choose an account"),
+            ({"category": "Household"}, "choose the account that pays"),
             ({"to_account": "Example Bank", "account": "Example Bank"}, "two different accounts"),
         ]
         for names, message in cases:
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 self.build(**names)
+
+    def test_the_only_account_that_can_pay_is_used(self):
+        wallet = find_by_name(self.session, Account, "Example Wallet")
+        wallet.is_active = False
+        self.session.add(Account(name="Fund", type=AccountType.broker))
+        self.session.flush()
+
+        transaction = self.save(self.build(category="Household"))
+
+        self.assertEqual(transaction.account.name, "Example Bank")
 
     def test_nearby_payment_is_suggested_and_settled(self):
         transaction = self.build(category="Entertainment", account="Example Bank")
@@ -80,6 +97,21 @@ class TransactionDatabaseTest(DatabaseTestCase):
         self.assertEqual(cycle.actual_amount_paise, 10_000)
         self.assertEqual(cycle.transaction_id, transaction.id)
         self.assertEqual(transaction.subscription_id, self.music.id)
+
+    def test_transfer_is_suggested_for_a_regular_investment(self):
+        fund = Account(name="Fund", type=AccountType.broker)
+        self.session.add(fund)
+        self.music.category, self.music.investment = None, fund
+        self.session.flush()
+        transfer = self.build(to_account="Fund", account="Example Bank")
+        other = self.build(to_account="Example Wallet", account="Example Bank")
+        expense = self.build(category="Entertainment", account="Example Bank")
+
+        self.assertEqual(
+            likely_payments([self.music], transfer), [next_open_cycle(self.music)]
+        )
+        for transaction in (other, expense):
+            self.assertEqual(likely_payments([self.music], transaction), [])
 
     def test_distant_or_unrelated_payment_is_not_suggested(self):
         early = self.build(day=date(2026, 1, 20), category="Entertainment", account="Example Bank")
@@ -104,7 +136,7 @@ class TransactionDatabaseTest(DatabaseTestCase):
 
     def test_paying_a_subscription_records_one_transaction(self):
         cycle = next_open_cycle(self.music)
-        pay_cycle(cycle, 9_950, TODAY)
+        pay_cycle(self.session, cycle, 9_950, TODAY)
         self.session.flush()
 
         transaction = self.session.scalars(select(Transaction)).one()
@@ -114,7 +146,7 @@ class TransactionDatabaseTest(DatabaseTestCase):
 
     def test_free_period_is_paid_without_a_transaction(self):
         cycle = next_open_cycle(self.music)
-        pay_cycle(cycle, 0, TODAY)
+        pay_cycle(self.session, cycle, 0, TODAY)
         self.session.flush()
 
         self.assertEqual(cycle.status, CycleStatus.paid)
@@ -133,7 +165,7 @@ class TransactionDatabaseTest(DatabaseTestCase):
 
         before = schedule()
         cycle = next_open_cycle(self.music)
-        pay_cycle(cycle, 9_950, date(2026, 2, 6))
+        pay_cycle(self.session, cycle, 9_950, date(2026, 2, 6))
         self.session.flush()
         self.assertNotEqual(schedule(), before)
 
@@ -152,7 +184,7 @@ class FirstPaymentTest(DatabaseTestCase):
     def test_payment_is_linked_before_its_cycle_is_saved(self):
         seed(self.session, load_seed_file(EXAMPLE_FILE))
         music = synced_subscription(self.session, "Music streaming", date(2026, 2, 1))
-        pay_cycle(next_open_cycle(music), 9_950, date(2026, 2, 1))
+        pay_cycle(self.session, next_open_cycle(music), 9_950, date(2026, 2, 1))
         self.session.flush()
 
         payment = self.session.scalars(select(Transaction)).one()

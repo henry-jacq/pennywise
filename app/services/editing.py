@@ -6,11 +6,11 @@ from enum import Enum
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Account, Envelope, ExpenseCategory, Goal, IncomeSource
+from app.models import Account, ExpenseCategory, Goal, IncomeSource
 from app.services.lookup import find_by_name
 
 
-def change[Named: (Account, Envelope, ExpenseCategory, Goal, IncomeSource)](
+def change[Named: (Account, ExpenseCategory, Goal, IncomeSource)](
     session: Session,
     model: type[Named],
     name: str,
@@ -29,7 +29,7 @@ def change[Named: (Account, Envelope, ExpenseCategory, Goal, IncomeSource)](
     return row
 
 
-def _free_name[Named: (Account, Envelope, ExpenseCategory, Goal, IncomeSource)](
+def _free_name[Named: (Account, ExpenseCategory, Goal, IncomeSource)](
     session: Session, model: type[Named], name: str, own_id: int
 ) -> str:
     name = name.strip()

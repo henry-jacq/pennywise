@@ -19,16 +19,15 @@ from .enums import PlanStatus, PlanTargetType
 
 
 class AllocationPlan(TimestampMixin, Base):
-    """A month's zero-based plan. Lines must sum to allocatable income."""
+    """A month's zero-based plan. The lines and the reserve must sum to allocatable income."""
 
     __tablename__ = "allocation_plans"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     month: Mapped[str] = mapped_column(String(7), unique=True, index=True)
     allocatable_income_paise: Mapped[int] = mapped_column(BigInteger)
-    flexible_income_paise: Mapped[int] = mapped_column(BigInteger, default=0)
-    # Set at the close. Negative when the month used more than it received.
-    left_over_paise: Mapped[Optional[int]] = mapped_column(BigInteger)
+    # What you mean to keep. The close adds what is really left over.
+    reserve_paise: Mapped[int] = mapped_column(BigInteger, default=0)
     status: Mapped[PlanStatus] = enum_col(PlanStatus, default=PlanStatus.draft)
     notes: Mapped[Optional[str]] = mapped_column(Text)
 
@@ -41,11 +40,12 @@ class AllocationPlan(TimestampMixin, Base):
         CheckConstraint(
             "allocatable_income_paise >= 0", name="allocatable_non_negative"
         ),
+        CheckConstraint("reserve_paise >= 0", name="reserve_non_negative"),
     )
 
     @property
     def allocated_paise(self) -> int:
-        return sum(line.amount_paise for line in self.lines)
+        return self.reserve_paise + sum(line.amount_paise for line in self.lines)
 
     @property
     def unallocated_paise(self) -> int:

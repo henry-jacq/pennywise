@@ -60,16 +60,16 @@ class GoalContribution(TimestampMixin, Base):
     transaction_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey(fk("transactions.id"))
     )
-    # Set when the money was left over from closed months, not taken from this one.
-    assignment_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey(fk("assignments.id")), unique=True
+    # Set when the money came from the reserve or went there, so it is not this month's income.
+    reserve_entry_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(fk("reserve_entries.id")), unique=True
     )
     month: Mapped[str] = mapped_column(String(7), index=True)
     amount_paise: Mapped[int] = mapped_column(BigInteger)
 
     goal: Mapped["Goal"] = relationship(back_populates="contributions")
     transaction: Mapped[Optional["Transaction"]] = relationship()
-    assignment: Mapped[Optional["Assignment"]] = relationship(
+    reserve_entry: Mapped[Optional["ReserveEntry"]] = relationship(
         back_populates="contribution"
     )
 

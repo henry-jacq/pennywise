@@ -35,8 +35,8 @@ for month in 11 12; do
     add 3900.50 --category "Groceries" --account "Food Card" --on 2026-$month-19
     add 1450 --category "Dining out" --account "Credit Card" --on 2026-$month-14 --note "Birthday dinner" --tag family
     add 850 --category "Transport" --account "Metro Card" --on 2026-$month-10 --tag travel
-    add 1500 --envelope "Holidays" --account "Credit Card" --on 2026-$month-21 --note "Train tickets" --tag hill-trip --tag travel
-    add 600 --envelope "Repairs" --account "Cash Wallet" --on 2026-$month-16
+    add 1500 --category "Transport" --account "Credit Card" --on 2026-$month-21 --note "Train tickets" --tag hill-trip --tag travel
+    add 600 --category "Utilities" --account "Cash Wallet" --on 2026-$month-16 --note "Plumber" --from-reserve
     add 3000 --to "Cash Wallet" --account "Sample Bank" --on 2026-$month-06 --note "Cash withdrawal"
 done
 add 3100 --category "Shopping" --account "Credit Card" --on 2026-11-23 --note "Over the plan"
@@ -44,13 +44,13 @@ add 3100 --category "Shopping" --account "Credit Card" --on 2026-11-23 --note "O
 # The goal follows its account, so money moved there is recorded only once.
 "$pennywise" goal edit "Index fund" --account "Fund Broker" >/dev/null
 
-# Money moved between accounts: top-ups, the credit card bill and investments.
+# Money moved between accounts: top-ups and the credit card bill. A SIP moves money to an investment.
 for month in 10 11 12; do
     add 7500 --to "Food Card" --account "Sample Bank" --on 2026-$month-04 --note "Top-up"
     add 1000 --to "Metro Card" --account "Sample Bank" --on 2026-$month-04 --note "Top-up"
     add 2300 --to "Credit Card" --account "Sample Bank" --on 2026-$month-25 --note "Card bill"
-    add 2000 --to "Fund Broker" --account "Sample Bank" --on 2026-$month-06
-    add 1500 --to "Stock Broker" --account "Second Bank" --on 2026-$month-06
+    pay "Index fund SIP" --on 2026-$month-06
+    pay "Shares SIP" --on 2026-$month-06
 done
 
 # Paid once, but meant for several months.
@@ -79,6 +79,11 @@ for month in 11 12; do
         "$pennywise" goal add "$goal" 1500 --on 2026-$month-08 >/dev/null
     done
 done
+
+# Most of what the reserve gives goes to the emergency fund. A gift always has today's date.
+"$pennywise" reserve give 5000 --goal "Rainy day fund" --note "Build this up first" >/dev/null
+"$pennywise" reserve give 1000 --invest "Stock Broker" --account "Second Bank" \
+    --note "Trying a new share" >/dev/null
 
 pay "Music streaming" --on 2026-12-25
 pay "Phone plan" --on 2026-12-26

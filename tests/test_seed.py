@@ -33,6 +33,15 @@ class LoadSeedFileTest(unittest.TestCase):
         self.assertEqual(music.amount, 9950)
         self.assertEqual(music.anchor_date, date(2026, 1, 1))
 
+    def test_reserve_starts_with_an_amount_on_a_day(self) -> None:
+        reserve = load_seed_file(EXAMPLE_FILE).reserve
+
+        self.assertEqual((reserve.amount, reserve.date), (200_000, date(2026, 1, 1)))
+
+    def test_envelopes_are_explained(self) -> None:
+        with self.assertRaisesRegex(ValidationError, r"replaced by one reserve.*\[reserve\]"):
+            load_text('[[envelopes]]\nname = "Repairs"\ncategory = "Household"')
+
     def test_empty_file_is_valid(self) -> None:
         self.assertEqual(load_text(""), SeedData())
 

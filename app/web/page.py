@@ -12,22 +12,24 @@ from sqlalchemy.orm import Session
 from app.core.db import OUT_OF_DATE, SessionLocal, needs_update
 from app.core.money import format_inr
 from app.core.months import month_of
-from app.models import Account, Envelope, Subscription
+from app.models import Account, Subscription, Transaction
 from app.reports.text import (
+    describe_reserve_entry,
     goal_eta,
     long_date,
     month_name,
     month_notes,
     month_sections,
+    reserve_advice,
     total_due,
     transaction_target,
 )
 from app.services.accounts import Holding, ValueEdit
 from app.services.billing import add_months, next_open_cycle
 from app.services.closing import summarise_month
-from app.services.envelopes import spent_since_close
 from app.services.insights import build_dashboard
 from app.services.planning import find_plan
+from app.services.reserve import reserve_history
 from app.services.savings import Asset, goal_progress, purchase_goals, savings_overview
 from app.services.subscriptions import RUNNING, synced_subscriptions
 from app.services.tags import tag_totals
@@ -40,13 +42,17 @@ from app.services.trends import (
     goal_changes,
     month_totals,
     monthly_cost_change,
+    reserve_by_day,
+    reserve_change,
     savings_change,
     total_change,
 )
-from app.web.charts import category_chart, month_chart
+from app.web.charts import category_chart, month_chart, reserve_chart
 from app.web.parts import Table, describe, show_goal_bars, show_metric, show_table
 
 MONTHS_BACK = 12
+# What to say about a marked row, by the title of its section.
+ROW_NOTES = {"Budget": "Overspent", "Savings": "Taken out"}
 
 
 def main() -> None:
@@ -57,14 +63,7 @@ def main() -> None:
         return
     today = date.today()
     overview, month, subscriptions, savings, goals, accounts = st.tabs(
-        [
-            "Overview",
-            "Month",
-            "Subscriptions",
-            "Savings and investments",
-            "Goals and envelopes",
-            "Accounts",
-        ]
+        ["Overview", "Month", "Subscriptions", "Savings and investments", "Goals", "Accounts"]
     )
     # Never committed, so looking at the page cannot change anything.
     with SessionLocal() as session:
@@ -96,13 +95,20 @@ def show_overview(session: Session, subscriptions: list[Subscription], today: da
         change = savings_change(session, today)
         show_metric("Savings and investments", change, last_month_end(today))
 
-    left, due, assign = st.columns(3)
+    left, due, reserve = st.columns(3)
     if dashboard.spent is None or dashboard.planned is None:
         left.metric("Left of the plan", "No plan yet")
     else:
         left.metric("Left of the plan", format_inr(dashboard.planned - dashboard.spent))
     due.metric("Payments due", format_inr(total_due(dashboard.alerts)))
-    assign.metric("Money to assign", format_inr(dashboard.to_assign))
+    with reserve:
+        show_metric("Reserve", reserve_change(session, today), last_month_end(today))
+
+    advice = reserve_advice(dashboard.savings)
+    if advice:
+        st.subheader("What to do next")
+        st.write(advice.text)
+        st.code(advice.command, language=None)
 
     st.subheader("Payments that need attention")
     show_table(
@@ -121,7 +127,7 @@ def show_overview(session: Session, subscriptions: list[Subscription], today: da
     st.subheader("Received and spent")
     totals = month_totals(session, subscriptions, today, 6)
     st.altair_chart(month_chart(totals), width="stretch")
-    st.caption("Spending from envelopes is not included.")
+    st.caption("Expenses paid from the reserve are not included.")
     with st.expander("Show as a table"):
         show_table(
             [
@@ -196,7 +202,7 @@ def show_month(session: Session, subscriptions: list[Subscription], today: date)
                 [
                     {"Name": row.name}
                     | dict(zip(section.columns, map(format_inr, row.amounts)))
-                    | {"Note": "Overspent" if row.is_overspent else ""}
+                    | {"Note": ROW_NOTES[section.title] if row.is_overspent else ""}
                     for row in section.rows
                 ],
                 "",
@@ -210,7 +216,7 @@ def show_month(session: Session, subscriptions: list[Subscription], today: date)
                 "Date": long_date(transaction.txn_date),
                 "For": transaction_target(transaction),
                 "Amount": format_inr(transaction.amount_paise),
-                "Type": transaction.direction.value,
+                "Type": transaction_type(transaction),
                 "Account": transaction.account.name,
                 "Note": transaction.description or "",
                 "Tags": ", ".join(transaction.tags or []),
@@ -219,6 +225,11 @@ def show_month(session: Session, subscriptions: list[Subscription], today: date)
         ],
         "Nothing was recorded.",
     )
+
+
+def transaction_type(transaction: Transaction) -> str:
+    """What the reserve paid for does not count as spending of the month, so it stands out."""
+    return "from the reserve" if transaction.reserve_entry else transaction.direction.value
 
 
 def show_subscriptions(subscriptions: list[Subscription], today: date) -> None:
@@ -252,6 +263,9 @@ def show_savings(session: Session, today: date) -> None:
     change = savings_change(session, today)
     show_metric("All savings and investments", change, last_month_end(today))
 
+    st.subheader("Reserve")
+    show_reserve(session, today)
+
     st.subheader("Savings")
     show_goal_bars(savings.set_aside, goal_changes(session, today), "No savings yet.")
 
@@ -260,6 +274,29 @@ def show_savings(session: Session, today: date) -> None:
     edited = [a.holding for a in savings.assets if a.holding and a.holding.edits]
     if edited:
         show_edits(edited)
+
+
+def show_reserve(session: Session, today: date) -> None:
+    history = reserve_history(session)
+    if not history:
+        st.write("Nothing yet. Each month you close adds what it left over.")
+        return
+    show_metric("In the reserve", reserve_change(session, today), last_month_end(today))
+    held = reserve_by_day(history, today)
+    if len(held) > 1:  # one day is only a dot
+        st.altair_chart(reserve_chart(held), width="stretch")
+    show_table(
+        [
+            {
+                "Date": long_date(step.entry.entry_date),
+                "Change": describe(Change(step.balance, step.balance - step.entry.amount_paise)),
+                "Held after": format_inr(step.balance),
+                "Why": describe_reserve_entry(step.entry),
+            }
+            for step in reversed(history)
+        ],
+        "",
+    )
 
 
 def asset_row(asset: Asset) -> dict[str, str]:
@@ -302,24 +339,8 @@ def show_edits(holdings: list[Holding]) -> None:
 
 
 def show_goals(session: Session, today: date) -> None:
-    st.subheader("Goals")
     goals = purchase_goals(goal_progress(session, today))
     show_goal_bars(goals, goal_changes(session, today), "No goals yet.")
-
-    st.subheader("Envelopes")
-    spent = spent_since_close(session)
-    envelopes = select(Envelope).where(Envelope.is_active).order_by(Envelope.name)
-    show_table(
-        [
-            {
-                "Name": envelope.name,
-                "Balance": format_inr(envelope.current_balance_paise),
-                "Spent since the last close": format_inr(spent[envelope.id]),
-            }
-            for envelope in session.scalars(envelopes)
-        ],
-        "No envelopes yet.",
-    )
 
 
 def show_accounts(session: Session, today: date) -> None:

@@ -66,6 +66,7 @@ def plan_show(
         for line in plan.lines:
             name = f"{line_name(session, line)} ({line.target_type.value})"
             typer.echo(f"{name:<45} {format_inr(line.amount_paise):>14}")
+        typer.echo(f"{'Reserve':<45} {format_inr(plan.reserve_paise):>14}")
         typer.echo(f"{'Total':<45} {format_inr(plan.allocated_paise):>14}")
 
 

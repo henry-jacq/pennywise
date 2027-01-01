@@ -5,7 +5,7 @@
 # - Amounts are in rupees: a whole number (500) or quoted text ("499.50"), never 499.50.
 # - Dates are written without quotes: 2026-01-31.
 # - Names must be unique within a section. `account` and `category` refer to names in this file.
-# - Loading again adds new names only. It never changes rows that already exist.
+# - Loading again adds new names only. It never changes rows that already exist, nor the reserve.
 # - Allowed values for fields such as `type` and `kind` are listed in app/models/enums.py.
 
 [[accounts]]
@@ -40,17 +40,20 @@ is_amortized = true # paid in lumps, seen as a monthly cost
 name = "Household"
 kind = "essential"
 
-# An envelope saves a little each month for uneven spending.
-[[envelopes]]
-name = "Repairs"
-category = "Household"
-monthly_contribution = 200
-target_balance = 2000
+# What you have saved already. From here on, every closed month adds what is left over.
+# `date` is the day you counted it, so today or earlier.
+[reserve]
+amount = 2000
+date = 2026-01-01
+note = "Savings so far"
 
 # amount                 price of one payment
 # billing_interval_*     how often you are billed (default: every 1 month)
 # coverage_months        how many months one payment buys; sets the monthly cost
 # anchor_date            date of your last payment
+#
+# A regular investment (SIP) has `investment = "NAME"` instead of a category. That is an account
+# of the type "broker" in this file. A payment then moves money there and is not spending.
 [[subscriptions]]
 name = "Music streaming"
 category = "Entertainment"

@@ -137,9 +137,11 @@ def cash_by_month(subscriptions: Iterable[Subscription], year: int) -> list[int]
 
 
 def cost_by_month(subscriptions: Iterable[Subscription], year: int) -> list[int]:
-    """Each payment spread over the months it covers, January first."""
+    """Each payment spread over the months it covers, January first. An investment is no cost."""
     totals = [0] * 12
     for subscription in subscriptions:
+        if subscription.investment_id:
+            continue
         for cycle in _charged_cycles(subscription):
             for first_day, share in monthly_shares(cycle):
                 if first_day.year == year:

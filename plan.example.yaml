@@ -2,17 +2,17 @@
 # Copy this file, keep your copy out of git, and check it with:
 #   pennywise plan validate <your copy>
 #
-# - Each line names one category, envelope or goal that is already in the database.
+# - Each line names one category, goal or investment that is already in the database.
+# - `reserve` is what you mean to keep. Closing the month adds what is really left over.
 # - Amounts are in rupees: a whole number (500) or quoted text ("499.50"), never 499.50.
-# - The lines must add up exactly to your monthly income. Flexible income is not counted.
+# - The lines and the reserve must add up exactly to your monthly income. Flexible income is not counted.
 
 month: 2030-01
+reserve: 200
 lines:
   - category: Household
     amount: 6500
   - category: Entertainment
     amount: 2800
-  - envelope: Repairs
-    amount: 200
   - goal: Rainy day fund
     amount: 500

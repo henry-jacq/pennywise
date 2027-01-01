@@ -62,7 +62,7 @@ def show_table(
         hide_index=True,
         width="stretch",
         height="content",
-        column_config={"Why": wide} | {name: right for name in amounts},
+        column_config={"Why": wide, "Note": wide} | {name: right for name in amounts},
     )
 
 

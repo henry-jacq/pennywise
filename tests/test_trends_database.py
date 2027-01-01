@@ -4,12 +4,15 @@ import unittest
 from datetime import date, timedelta
 
 from app.core.months import month_of
-from app.models import Account, AccountType, Subscription
+from app.models import Account, AccountType, Goal, Subscription
 from app.services.accounts import record_value
 from app.services.billing import mark_paid, next_open_cycle, sync_cycles
 from app.services.closing import category_spending
+from app.services.giving import give
 from app.services.lookup import find_by_name
+from app.services.reserve import add_to_reserve, reserve_history
 from app.services.subscriptions import change_price
+from app.services.transactions import pay_cycle
 from app.services.trends import (
     Change,
     account_value_changes,
@@ -17,6 +20,8 @@ from app.services.trends import (
     end_of_last_month,
     goal_changes,
     monthly_cost_change,
+    reserve_by_day,
+    reserve_change,
     savings_change,
     total_change,
 )
@@ -166,6 +171,74 @@ class CompareWithLastMonthTest(MoneyTestCase):
         self.assertTrue(changes)
         for change in changes.values():
             self.assertEqual(change.now, change.before)
+
+
+class ReserveTrendTest(MoneyTestCase):
+    """The example data starts with a reserve of 2,000."""
+
+    start = date(2026, 1, 1)
+
+    def put(self, amount_paise: int, day: date) -> None:
+        add_to_reserve(self.session, amount_paise, day, None)
+        self.session.flush()
+
+    def held(self, today: date) -> dict[date, int]:
+        return reserve_by_day(reserve_history(self.session), today)
+
+    def test_reserve_is_compared_with_the_end_of_last_month(self):
+        self.put(50_000, date(2030, 1, 31))
+        self.put(-20_000, date(2030, 2, 1))
+        self.put(70_000, date(2030, 2, 11))
+
+        self.assertEqual(
+            reserve_change(self.session, date(2030, 2, 10)), Change(230_000, 250_000)
+        )
+
+    def test_without_entries_the_reserve_holds_nothing(self):
+        self.assertEqual(reserve_change(self.session, date(2025, 12, 1)), Change(0, 0))
+        self.assertEqual(reserve_by_day([], date(2030, 1, 10)), {})
+
+    def test_each_day_shows_what_was_held_at_its_end(self):
+        self.put(-250_000, date(2030, 1, 5))
+        self.put(10_000, date(2030, 1, 5))
+
+        self.assertEqual(
+            self.held(date(2030, 1, 10)),
+            {
+                self.start: 200_000,
+                date(2030, 1, 5): -40_000,
+                date(2030, 1, 10): -40_000,
+            },
+        )
+
+    def test_day_of_the_last_entry_is_not_shown_twice(self):
+        self.assertEqual(self.held(self.start), {self.start: 200_000})
+
+    def test_money_given_to_the_emergency_fund_stays_part_of_the_savings(self):
+        fund = find_by_name(self.session, Goal, "Rainy day fund")
+        before = savings_change(self.session, date(2030, 1, 31)).now
+        give(self.session, 50_000, fund, date(2030, 2, 5))
+        self.session.flush()
+        today = date(2030, 2, 10)
+
+        self.assertEqual(savings_change(self.session, today), Change(before, before))
+        self.assertEqual(reserve_change(self.session, today), Change(150_000, 200_000))
+        self.assertEqual(goal_changes(self.session, today)[fund.id], Change(50_000, 0))
+
+    def test_regular_investment_is_savings_and_not_spending(self):
+        fund = Account(name="Fund", type=AccountType.broker)
+        sip = find_by_name(self.session, Subscription, "Music streaming")
+        sip.category, sip.investment = None, fund
+        self.session.flush()
+        sync_cycles(sip, sip.anchor_date)
+        cycle = next_open_cycle(sip)
+        before = savings_change(self.session, cycle.due_date).now
+        pay_cycle(self.session, cycle, 9_950, cycle.due_date)
+        self.session.flush()
+
+        self.assertEqual(savings_change(self.session, cycle.due_date).now, before + 9_950)
+        month = compare_month(self.session, [sip], month_of(cycle.due_date), cycle.due_date)
+        self.assertEqual(month.spent.now, 0)
 
 
 class SubscriptionCostTest(MoneyTestCase):

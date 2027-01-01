@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.core.money import to_rupees
 from app.models import (
+    Account,
+    AccountType,
     AllocationPlan,
     AllocationPolicy,
-    Envelope,
     ExpenseCategory,
     Goal,
     IncomeCadence,
@@ -23,8 +24,8 @@ from app.schemas import AllocationPlanCreate, AllocationPlanLineCreate, PlanFile
 
 TARGET_MODELS = {
     PlanTargetType.category: ExpenseCategory,
-    PlanTargetType.envelope: Envelope,
     PlanTargetType.goal: Goal,
+    PlanTargetType.investment: Account,
 }
 
 
@@ -39,7 +40,7 @@ def build_plan(session: Session, plan_file: PlanFile) -> AllocationPlanCreate:
     for line in plan_file.lines:
         target_type, name = line.target
         if name not in ids[target_type]:
-            raise ValueError(f"unknown {target_type.value} {name!r}")
+            raise ValueError(_unknown_name(target_type, name))
         lines.append(
             AllocationPlanLineCreate(
                 target_type=target_type,
@@ -50,6 +51,7 @@ def build_plan(session: Session, plan_file: PlanFile) -> AllocationPlanCreate:
     return AllocationPlanCreate(
         month=plan_file.month,
         allocatable_income=to_rupees(allocatable_income_paise(session)),
+        reserve=to_rupees(plan_file.reserve),
         lines=lines,
     )
 
@@ -76,6 +78,7 @@ def save_plan(session: Session, plan: AllocationPlanCreate) -> None:
         AllocationPlan(
             month=plan.month,
             allocatable_income_paise=plan.allocatable_income,
+            reserve_paise=plan.reserve,
             status=PlanStatus.active,
             lines=[
                 PlanLine(
@@ -110,10 +113,21 @@ def allocatable_income_paise(session: Session) -> int:
 
 def _target_ids(session: Session) -> dict[PlanTargetType, dict[str, int]]:
     categories = session.scalars(select(ExpenseCategory).where(ExpenseCategory.is_active))
-    envelopes = session.scalars(select(Envelope).where(Envelope.is_active))
-    goals = session.scalars(select(Goal).where(Goal.is_active))
+    goals = list(session.scalars(select(Goal).where(Goal.is_active)))
+    # Money for a linked account counts for its goal, so only the goal can be planned.
+    linked = {goal.account_id for goal in session.scalars(select(Goal))}
+    brokers = session.scalars(
+        select(Account).where(Account.is_active, Account.type == AccountType.broker)
+    )
     return {
         PlanTargetType.category: {category.name: category.id for category in categories},
-        PlanTargetType.envelope: {envelope.name: envelope.id for envelope in envelopes},
         PlanTargetType.goal: {goal.name: goal.id for goal in goals},
+        PlanTargetType.investment: {a.name: a.id for a in brokers if a.id not in linked},
     }
+
+
+def _unknown_name(target_type: PlanTargetType, name: str) -> str:
+    message = f"unknown {target_type.value} {name!r}"
+    if target_type == PlanTargetType.investment:
+        message += ". If it is linked to a goal, write the goal instead"
+    return message

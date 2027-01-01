@@ -68,8 +68,10 @@ class TransactionCommandTest(unittest.TestCase):
             (["100", "--category", "A", "--income", "B"], "exactly one"),
             (["0", "--category", "A"], "greater than 0"),
             (["1.234", "--category", "A"], "invalid amount"),
-            (["100", "--envelope", "A", "--months", "3"], "only spending on a category"),
+            (["100", "--income", "A", "--months", "3"], "only spending on a category"),
             (["100", "--category", "A", "--months", "1"], "spread_months"),
+            (["100", "--income", "A", "--from-reserve"], "only pays for a whole expense"),
+            (["100", "--category", "A", "--months", "3", "--from-reserve"], "only pays for"),
         ]
         for arguments, message in cases:
             with self.subTest(arguments=arguments):
@@ -78,26 +80,38 @@ class TransactionCommandTest(unittest.TestCase):
                 self.assertIn(message, result.output)
 
 
-class AssignCommandTest(unittest.TestCase):
-    def test_unclear_requests_are_rejected(self):
+class ReserveCommandTest(unittest.TestCase):
+    def test_money_goes_to_one_target(self):
+        for options in ([], ["--account", "A"], ["--goal", "A", "--invest", "B"]):
+            with self.subTest(options=options):
+                result = CliRunner().invoke(cli, ["reserve", "give", "500", *options])
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn("give one of --goal or --invest", result.output)
+
+    def test_bad_input_is_rejected(self):
         cases = [
-            (["500"], "one of --goal or --envelope"),
-            (["500", "--goal", "A", "--envelope", "B"], "one of --goal or --envelope"),
-            (["--goal", "A"], "give the amount too"),
-            (["--account", "A"], "give the amount too"),
-            (["500", "--undo", "1"], "--undo is used on its own"),
-            (["--account", "A", "--undo", "1"], "--undo is used on its own"),
+            (["give", "0", "--goal", "A"], "more than zero"),
+            (["give", "--goal", "A"], "AMOUNT"),
+            (["set", "-5", "--note", "A"], "-5"),
+            (["set", "1.234", "--note", "A"], "invalid amount"),
+            (["set", "5", "--note", "A", "--on", "2999-01-01"], "in the future"),
+            (["undo", "last"], "valid integer"),
         ]
         for arguments, message in cases:
             with self.subTest(arguments=arguments):
-                result = CliRunner().invoke(cli, ["assign", *arguments])
-                self.assertEqual(result.exit_code, 1)
+                result = CliRunner().invoke(cli, ["reserve", *arguments])
+                self.assertEqual(result.exit_code, 2)
                 self.assertIn(message, result.output)
+
+    def test_old_commands_are_gone(self):
+        for command in ("envelope", "assign"):
+            with self.subTest(command=command):
+                self.assertEqual(CliRunner().invoke(cli, [command]).exit_code, 2)
 
 
 class EditCommandTest(unittest.TestCase):
     def test_edit_needs_a_change(self):
-        for group in ("account", "category", "envelope", "goal"):
+        for group in ("account", "category", "goal", "income"):
             with self.subTest(group=group):
                 result = CliRunner().invoke(cli, [group, "edit", "Something"])
                 self.assertEqual(result.exit_code, 1)

@@ -2,6 +2,7 @@
 # load.sh saves it for twelve months.
 
 month: 2027-01
+reserve: 8000
 lines:
   - category: House rent
     amount: 18000
@@ -27,30 +28,6 @@ lines:
     amount: 1500
   - category: Phone and internet
     amount: 1500
-  - envelope: Repairs
-    amount: 1000
-  - envelope: Holidays
-    amount: 2000
-  - envelope: Gifts
-    amount: 800
-  - envelope: Festivals
-    amount: 1000
-  - envelope: Clothing
-    amount: 700
-  - envelope: Medical
-    amount: 1000
-  - envelope: Vehicle service
-    amount: 800
-  - envelope: Books
-    amount: 300
-  - envelope: Home items
-    amount: 900
-  - envelope: Pet care
-    amount: 400
-  - envelope: Electronics
-    amount: 600
-  - envelope: Taxes
-    amount: 500
   - goal: Rainy day fund
     amount: 1500
   - goal: New laptop
@@ -60,7 +37,7 @@ lines:
   - goal: Bicycle
     amount: 1500
   - goal: Index fund
-    amount: 1500
+    amount: 2000
   - goal: Gold
     amount: 1500
   - goal: Wedding gift
@@ -74,4 +51,6 @@ lines:
   - goal: Parents trip
     amount: 1500
   - goal: Retirement
+    amount: 1500
+  - investment: Stock Broker
     amount: 1500

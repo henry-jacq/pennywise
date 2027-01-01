@@ -6,19 +6,25 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 - Subscription cost spreader: spreads each subscription payment over the months it covers
 - Allocation validator: checks that allocations add up to the total income
-- Flexible income tracker: keeps flexible income out of the plan, to assign once the month is closed
+- Flexible income tracker: keeps flexible income out of the plan, and saves what is left of it
 - One-off cost spreader: spreads a yearly payment, such as insurance, over the months it is for
+- Reserve: your savings, built from what each month leaves over, with a record of every change
+- Emergency fund: a goal to fill before you try new investments
+- Regular investments (SIPs): planned and paid like a subscription, but counted as savings
 - Savings and investments: what they are worth now, with a note for each change of an investment's value
 - Account balances: what each account holds now
 - Tags and graphs: label transactions, and see your money as bars
 - Web page: the same numbers in your browser, on your computer only, with how much each went up or down
 - Goal tracker: how close you are to each goal, and when you reach it at your actual pace
-- Month-end summary: compares planned with actual, updates envelope balances and locks the month
+- Month-end summary: compares planned with actual, adds what is left to the reserve and locks the month
 - Device sync: shares your data between devices through a folder, without a central server
 - Email reports: sends payment alerts and monthly summaries, by hand or on a schedule
 
 ## Changelog
 
+- **2026-12-28:** One reserve replaces envelopes and `assign`. Added `reserve`, `tx add --from-reserve`, `invest add`,
+  `subs add` and regular investments. Before updating, read
+  [what happens to your envelopes](#from-a-version-with-envelopes).
 - **2026-12-27:** Added `savings`, `invest history`, notes for changed values and goals that follow an investment. The
   web page shows changes such as +12% or -5%. Update with `pennywise db init`.
 - **2026-12-27:** Commands say when the database needs an update, instead of showing a long error.
@@ -45,7 +51,8 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Notes
 
-- Accounts, categories, envelopes and goals are added with `db seed`. Commands can only change them
+- Bank accounts, income sources, categories and goals are added with `db seed`. Commands can only change them
+- `subs add` is for payments every month or every few months. For others, such as weekly ones, use `db seed`
 - An investment's value is not looked up. You change it yourself and note why
 
 ## Setup
@@ -85,18 +92,21 @@ cp seed.example.toml seed.local.toml
 cp plan.example.yaml plan.local.yaml
 ```
 
-1. Replace the made-up values in both copies. The first line keeps them out of git.
+1. Replace the made-up values in both copies. The first line keeps them out of git. What you have saved already goes
+   under `[reserve]`. Leave that part out to start at zero.
 2. Load your data with `pennywise db seed seed.local.toml`.
 3. Check your plan with `pennywise plan validate plan.local.yaml`.
 
-To add an account, category or subscription later, add it to `seed.local.toml` and seed again.
+To add an account, category or goal later, add it to `seed.local.toml` and seed again. Subscriptions and
+investments can also be added with `subs add` and `invest add`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `pennywise subs list` | The monthly cost of each active subscription |
+| `pennywise subs list` | The monthly cost of each active subscription, and what SIPs invest each month |
 | `pennywise subs upcoming --days 60` | Payments due soon or overdue |
+| `pennywise subs add "Gym" 900 --category Household --account "Example Bank"` | Adds a subscription, first paid today. Options: `--every 3` (months), `--first 2027-01-05` |
 | `pennywise subs pay "Magazine"` | Marks the oldest unpaid payment as paid and records the transaction. Options: `--amount 1300`, `--on 2027-01-05` |
 | `pennywise subs calendar 2027` | Cash needed each month, with expensive months flagged |
 | `pennywise subs accrual 2027` | Cost of each month, with payments spread over what they cover |
@@ -110,16 +120,16 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise dashboard` | This month so far, payments that need attention, goal progress and large payments ahead |
 | `pennywise dashboard 2026-11` | The summary email of a finished month, on screen |
 | `pennywise goal list` | Things you save up to buy, and when you reach each at your actual pace |
-| `pennywise savings` | Your savings and investments, what they are worth together and how close their goals are |
-| `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out |
+| `pennywise savings` | Your reserve, emergency fund and investments, what they are worth together and how close their goals are |
+| `pennywise goal add "Rainy day fund" 500` | Records money set aside. `goal withdraw` takes it out, to use it or to undo a mistake |
 | `pennywise db export` | Saves all data to a private file in your home folder |
 | `pennywise db import FILE` | Loads that file into an empty database |
 | `pennywise sync status` | The latest shared version, or what differs when two devices disagree |
 | `pennywise sync keep NAME` | Settles such a conflict by keeping one version |
 | `pennywise income list` | Each income source and whether it counts in monthly plans |
 | `pennywise income edit "Example salary" --amount 12000` | Changes the expected amount. `--inactive` leaves it out of plans |
-| `pennywise envelope list` | What each envelope holds, and what was spent since the last close |
-| `pennywise tx add 250 --category Household` | Records spending. Use `--envelope`, `--income` or `--to` instead for other movements |
+| `pennywise tx add 250 --category Household --account "Example Bank"` | Records spending. Use `--income` or `--to` instead of `--category` for other movements. `--account` is optional if you have only one |
+| `pennywise tx add 800 --category Household --account "Example Bank" --from-reserve` | Pays an unplanned expense from the reserve, so it does not count in the month |
 | `pennywise tx add 6000 --category Household --months 12` | Spreads one payment over 12 months. Add labels with `--tag` |
 | `pennywise tx list 2027-01` | Transactions of a month, with their numbers |
 | `pennywise tx delete 12` | Deletes a transaction. A subscription payment it settled becomes unpaid again |
@@ -130,18 +140,22 @@ To add an account, category or subscription later, add it to `seed.local.toml` a
 | `pennywise mail send "Goals"` | Emails any text piped in, such as `pennywise goal list \| pennywise mail send "Goals"` |
 | `pennywise plan show 2027-01` | The plan saved for a month |
 | `pennywise plan delete 2027-01` | Deletes the plan of a month that is not closed |
-| `pennywise close 2027-01` | Compares a finished month with its saved plan, updates envelopes and locks the month |
-| `pennywise assign` | Money left over from closed months, and where you gave it |
-| `pennywise assign 500 --goal "Rainy day fund"` | Gives some of it to a goal. Use `--envelope` for an envelope, `--undo NUMBER` to take it back. A linked goal also needs `--account`, where the money comes from |
+| `pennywise close 2027-01` | Compares a finished month with its saved plan, adds what is left to the reserve and locks the month |
+| `pennywise reserve show` | What the reserve holds, and what to do with it |
+| `pennywise reserve history` | Everything that went in and out, with numbers and reasons |
+| `pennywise reserve give 500 --goal "Rainy day fund"` | Gives some of it to a goal. Add a reason with `--note` |
+| `pennywise reserve give 300 --invest "Example Broker" --account "Example Bank"` | Invests some of it. `--account` is where the money leaves. A goal linked to an investment needs it too |
+| `pennywise reserve undo 4` | Takes back what you gave |
+| `pennywise reserve set 2500 --note "Counted again"` | Corrects what it holds. Option: `--on 2027-01-31` |
 | `pennywise account list` | What each account holds now |
 | `pennywise account edit "Example Bank" --balance 9500` | Corrects what an account holds, except an investment. Also `--name` and `--inactive` |
+| `pennywise invest add "Example Broker"` | Adds an investment. Option: `--note` |
 | `pennywise invest list` | What each investment is worth, and the last change of its value |
 | `pennywise invest value "Example Broker" 12500 --note "Market went up"` | Changes what an investment is worth. Option: `--on 2027-01-31` |
 | `pennywise invest history "Example Broker"` | Every change of its value, and why |
 | `pennywise goal edit "Index fund" --account "Example Broker"` | Links an investment goal to its account. `--unlink` takes the link off |
 | `pennywise category list` | Your spending categories. `category edit` changes one |
-| `pennywise goal edit "Rainy day fund" --target 20000` | Changes a goal. Also `--monthly`, `--by`, `--priority`, `--name` and `--inactive` |
-| `pennywise envelope edit "Repairs" --monthly 300` | Changes an envelope. Also `--target`, `--allow-negative`, `--name` and `--inactive` |
+| `pennywise goal edit "Rainy day fund" --target 20000` | Changes a goal. Also `--monthly`, `--by`, `--priority`, `--name` and `--inactive`. A lower target may need `--note` |
 | `pennywise tag add 12 goa-trip` | Labels a transaction. `tag remove` takes the label off |
 | `pennywise tag list` | What was spent under each tag. `tag show goa-trip` lists its transactions |
 | `pennywise graph months` | Received and spent each month, as bars. Option: `--last 12` |
@@ -158,34 +172,77 @@ month cannot be changed or reopened.
 
 `goal add` only tracks the goal. If the money moves to another account, record that with `tx add --to`.
 
-What a month leaves over is the income received, less spending and what went to envelopes and goals. Costs count
-per month here too, so just after a large yearly payment it can be more than your accounts hold.
-
 An investment is an account of the type `broker` with one value. Put money in with `tx add --to`, which raises the
 value by that amount. When the value itself changes, set it with `invest value` and say why.
 
 A goal linked to an investment holds what the investment is worth, so it can also go down. Money you move to the
 account then counts for the goal by itself, so `goal add` is not needed.
 
+## How your savings work
+
+The **reserve** is your savings: money that has no other purpose yet. It is not an account, so the money stays in your
+bank. Every change is kept in `reserve history`.
+
+1. **Closing a month adds what is left over.** That is all income received, also the flexible part, less spending and
+   what went to goals and investments. If you used more than you received, the reserve pays the difference. Costs count
+   per month here too, so just after a large yearly payment it can be more than your accounts hold.
+2. **Unplanned expenses can be paid from it** with `tx add --from-reserve`. They then do not count in the month.
+3. **Build the emergency fund first** with `reserve give AMOUNT --goal "Rainy day fund"`. It is a goal of the kind
+   `emergency_fund`.
+4. **Then try investments.** Add one with `invest add`, and give it money with `reserve give --invest`. This also
+   records the transfer from your bank.
+5. **To invest a fixed amount regularly (SIP)**, add a subscription that names the investment:
+
+   ```bash
+   pennywise subs add "Index SIP" 500 --invest "Example Broker" --account "Example Bank" --first 2027-01-05
+   ```
+
+   After each payment, run `subs pay "Index SIP"`. It moves the money to the investment, so it does not count as spending. It
+   is in `subs calendar`, but not in `subs accrual`.
+
+In a plan file, `reserve:` above the lines is what you mean to keep. A line can name an `investment`. If the investment
+is linked to a goal, plan the goal instead.
+
+### Use the emergency fund
+
+It is a goal like any other. When you need it, take the money out and record what you paid:
+
+```bash
+pennywise goal withdraw "Rainy day fund" 500
+pennywise tx add 500 --category Household --account "Example Bank" --note "Urgent repair"
+```
+
+The expense counts in that month's spending, but the money you took out makes up for it. What the month adds to the
+reserve stays the same. Buying what another goal was for works the same way. Then take that goal off your list with
+`goal edit NAME --inactive`.
+
+If you need a smaller fund than you thought, lower its target. What it holds above that moves to the reserve, with your
+reason:
+
+```bash
+pennywise goal edit "Rainy day fund" --target 8000 --note "Lower rent"
+```
+
 ## Monthly routine
 
 | When | What to do |
 |---|---|
 | Start of the month | Set `month` in your plan file, then run `plan validate` and `plan save` |
-| During the month | Record spending and income with `tx add`, savings with `goal add` and bills with `subs pay` |
+| During the month | Record spending and income with `tx add`, savings with `goal add`, bills and SIPs with `subs pay` |
 | Any time | See what is due with `subs alerts` or `subs upcoming` |
 | After the month ends | Check the entries with `tx list`, look at `mail summary`, then run `close` |
-| After closing | Give what is left over a purpose with `assign`, then make a backup with `db export` |
+| After closing | See what to do with your savings with `reserve show`, then make a backup with `db export` |
 
 ## Fix a mistake
 
 | Mistake | Fix |
 |---|---|
-| Wrong transaction | `tx list` to find its number, `tx delete NUMBER`, then add it again |
+| Wrong transaction | `tx list` to find its number, `tx delete NUMBER`, then add it again. What the reserve paid goes back to it |
 | Wrong subscription payment | Delete its transaction. The payment becomes unpaid again and its dates go back |
 | Wrong plan | Correct the file and run `plan save` again |
 | Wrong goal amount | `goal withdraw` the same amount |
-| Money assigned to the wrong place | `assign --undo NUMBER`, until you close another month |
+| Reserve money given to the wrong place | `reserve history` to find its number, then `reserve undo NUMBER`, until you close that month |
+| Reserve differs from what you have saved | `reserve set RUPEES`, with the reason |
 | Wrong investment value | `invest value` again with the same `--on` date |
 | Account differs from your bank | Look for a missing entry, or set it with `account edit --balance` |
 | Wrong price | `subs price` again with the same `--from` date |
@@ -219,8 +276,9 @@ database:
 
 `db import` refuses a database that already has data, so it cannot overwrite your records.
 
-After an update that changes the tables, an older file may be refused. Make a new export after each
-update, or keep a full PostgreSQL backup, which also holds the tables:
+After an update that changes the tables, an older file may be refused. The update that replaced the envelopes is an
+exception: files from before it still load. Make a new export after each update, or keep a full PostgreSQL backup,
+which also holds the tables:
 
 ```bash
 pg_dump -h localhost -U USER --format=custom --file="$HOME/pennywise-$(date +%F).dump" DATABASE
@@ -382,14 +440,25 @@ pw subs list
 
 ## Update, move or remove
 
-**Update** after pulling new code. Make a backup first:
+**Update** in this order. The new code cannot export a database that is not updated yet, so the backup comes first:
 
 ```bash
+pennywise db export
+# Now get the new code, for example with git pull. Then:
 pip install -e .   # or ".[web]" if you use the web page
 pennywise db init
 ```
 
 If files in `systemd/` changed, copy them again and run `systemctl --user daemon-reload`.
+
+### From a version with envelopes
+
+Envelopes were replaced by the reserve on 28 December 2026. `pennywise db init` moves everything they held, and what was
+left to assign, to the reserve. This cannot be undone, except by restoring your backup with the older code.
+
+- `reserve history` shows how the amount was built, also from the months you closed before.
+- Older files from `db export` can still be loaded.
+- Older seed and plan files are refused until you change them. The message says what to write instead.
 
 **Move** the project folder, then rebuild the environment, because it remembers the old path:
 
@@ -418,7 +487,7 @@ systemctl --user daemon-reload
 | `app/cli/` | Options and error messages shared by the commands |
 | `app/reports/` | What the reports contain, as text and as styled email |
 | `app/web/` | The web page |
-| `app/services/` | The logic: billing, planning, seeding, transactions, closing, goals, alerts |
+| `app/services/` | The logic: billing, planning, seeding, transactions, closing, goals, the reserve, alerts |
 | `app/core/` | What everything else builds on: config, database, money, email |
 | `systemd/` | Timers that send the emails |
 | `app/schemas.py` | Checks for seed and plan files |

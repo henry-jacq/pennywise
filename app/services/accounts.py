@@ -86,7 +86,7 @@ def holdings(session: Session, day: date = date.max) -> list[Holding]:
 
 
 def find_holding(session: Session, account: Account) -> Holding:
-    _require_investment(account)
+    require_investment(account)
     return next(h for h in holdings(session) if h.account.id == account.id)
 
 
@@ -94,7 +94,7 @@ def record_value(
     session: Session, account: Account, value_paise: int, day: date, note: str
 ) -> None:
     """Store what an investment is worth and why. The same day again replaces the value."""
-    _require_investment(account)
+    require_investment(account)
     if not note.strip():
         raise ValueError("say why the value changed")
     query = select(Valuation).where(
@@ -108,7 +108,7 @@ def record_value(
     valuation.note = note.strip()
 
 
-def _require_investment(account: Account) -> None:
+def require_investment(account: Account) -> None:
     if account.type != AccountType.broker:
         raise ValueError(f"{account.name} is not an investment. Only broker accounts have a value")
 

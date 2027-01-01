@@ -7,7 +7,7 @@ the same row differently, nobody can tell which is right, so the merge is refuse
 from pydantic import BaseModel
 from sqlalchemy import Table
 
-from app.models import Assignment, GoalContribution, PlanLine, PlanStatus, Transaction
+from app.models import GoalContribution, PlanLine, PlanStatus, ReserveEntry, Transaction
 from app.services.planning import TARGET_MODELS
 from app.services.transfer import TABLES, DataFile
 
@@ -17,7 +17,7 @@ OWN_FIELDS = {"id", "created_at", "updated_at"}
 ENTRIES = {
     Transaction.__tablename__,
     GoalContribution.__tablename__,
-    Assignment.__tablename__,
+    ReserveEntry.__tablename__,
 }
 
 type Rows = dict[int, BaseModel]

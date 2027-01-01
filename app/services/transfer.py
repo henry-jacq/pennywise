@@ -3,16 +3,17 @@
 import os
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model, model_validator
 from sqlalchemy import ARRAY, Table, delete, func, insert, select
 from sqlalchemy.orm import Session
 
-from app.models import Assignment, Base, SyncState, Valuation
+from app.models import Base, SyncState, Valuation
+from app.services.envelope_upgrade import move_envelopes_to_reserve
 
 # Tables that others refer to come first, so rows can be added in this order.
 TABLES = [table for table in Base.metadata.sorted_tables if table is not SyncState.__table__]
 # Files made before these tables existed do not have them, and can still be loaded.
-NEWER_TABLES = {Assignment.__table__, Valuation.__table__}
+NEWER_TABLES = {Valuation.__table__}
 
 
 def _row_model(table: Table) -> type[BaseModel]:
@@ -25,9 +26,21 @@ def _row_model(table: Table) -> type[BaseModel]:
     return create_model(table.name, __config__=ConfigDict(extra="forbid"), **fields)
 
 
+class _AnyVersion(BaseModel):
+    """Also accepts files from before the reserve existed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def replace_envelopes(cls, data: object) -> object:
+        is_old = isinstance(data, dict) and "envelopes" in data
+        return move_envelopes_to_reserve(data) if is_old else data
+
+
 DataFile = create_model(
     "DataFile",
-    __config__=ConfigDict(extra="forbid"),
+    __base__=_AnyVersion,
     **{
         table.name: (list[_row_model(table)], [] if table in NEWER_TABLES else ...)
         for table in TABLES

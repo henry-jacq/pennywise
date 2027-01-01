@@ -1,21 +1,36 @@
 import unittest
 from datetime import date
 
-from app.models import Account, BillingCycle, Envelope, Goal, LapseImpact, Subscription
+from app.models import (
+    Account,
+    BillingCycle,
+    ExpenseCategory,
+    Goal,
+    GoalContribution,
+    LapseImpact,
+    ReserveEntry,
+    Subscription,
+    Transaction,
+    TxnDirection,
+)
 from app.reports.email_html import alert_html, month_html, text_html
 from app.reports.text import (
     alert_report,
     dashboard_text,
+    describe_reserve_entry,
     month_email_text,
     month_report,
     next_steps,
+    reserve_advice,
+    reserve_history_text,
     savings_text,
 )
 from app.services.accounts import Holding, ValueEdit
 from app.services.alerts import Alert
-from app.services.closing import CategoryResult, EnvelopeResult, MonthSummary
+from app.services.closing import CategoryResult, MonthSummary, SetAside
 from app.services.goals import GoalProgress
 from app.services.insights import CategoryChange, Dashboard, MonthInsights
+from app.services.reserve import ReserveStep
 from app.services.savings import Asset, Savings
 
 TODAY = date(2030, 1, 15)
@@ -33,8 +48,11 @@ def make_summary(**changes) -> MonthSummary:
         "income_received": 120_000,
         "flexible_received": 0,
         "categories": [CategoryResult("Food", 50_000, 40_000)],
-        "envelopes": [],
         "goals": [],
+        "investments": [],
+        "reserve_planned": 50_000,
+        "reserve_added": 80_000,
+        "reserve_spent": 0,
         "unpaid": [],
         "accruals": [],
     }
@@ -50,11 +68,9 @@ def make_insights(**changes) -> MonthInsights:
         "previous_month": "2029-12",
         "changes": [],
         "goals": [],
-        "savings": Savings([], []),
+        "savings": Savings(0, [], []),
         "large_payments": [],
         "unpaid_count": 0,
-        "short_envelopes": [],
-        "to_assign": 0,
     }
     return MonthInsights(**(values | changes))
 
@@ -100,41 +116,84 @@ class AlertHtmlTest(unittest.TestCase):
 
 
 class MonthReportTest(unittest.TestCase):
-    def test_empty_sections_are_left_out(self):
-        html = month_html("2030-01", make_summary(), make_insights())
+    def test_savings_show_the_reserve_goals_and_investments(self):
+        summary = make_summary(
+            goals=[SetAside("Laptop", 10_000, 0)], investments=[SetAside("Fund", 0, 20_000)]
+        )
+        html = month_html("2030-01", summary, make_insights())
 
         self.assertIn("January 2030", html)
-        self.assertNotIn("Goals", html)
-        self.assertNotIn("Envelopes", html)
+        _, savings, _ = month_report(summary).split("\n\n")
+        self.assertEqual(
+            [line.split() for line in savings.splitlines()],
+            [
+                ["Savings", "Planned", "Added", "Difference"],
+                ["Reserve", "₹500.00", "₹800.00", "₹300.00"],
+                ["Laptop", "₹100.00", "₹0.00", "-₹100.00"],
+                ["Fund", "₹0.00", "₹200.00", "₹200.00"],
+            ],
+        )
+        for expected in ("Difference", "Reserve", "Laptop", "Fund", "-₹100.00"):
+            self.assertIn(expected, html)
 
-    def test_only_overspending_is_red(self):
-        overspent = [CategoryResult("Food", 50_000, 60_000)]
-        short = [EnvelopeResult(Envelope(name="Repairs"), opening=0, added=100, spent=200)]
-
-        # The example received more income than planned, which is not a problem.
-        self.assertNotIn(RED, month_html("2030-01", make_summary(), make_insights()))
-        summary = make_summary(categories=overspent)
-        self.assertIn(RED, month_html("2030-01", summary, make_insights()))
-        self.assertIn(RED, month_html("2030-01", make_summary(envelopes=short), make_insights()))
+    def test_only_overspending_and_taking_out_is_red(self):
+        fine = [
+            {},  # more income than planned
+            {"goals": [SetAside("Laptop", 10_000, 0)]},  # less was added than planned
+            {"investments": [SetAside("Fund", 0, 20_000)]},  # more was added than planned
+            {"reserve_added": 0},
+        ]
+        problems = [
+            {"categories": [CategoryResult("Food", 50_000, 60_000)]},
+            {"goals": [SetAside("Laptop", 0, -10_000)]},
+            {"investments": [SetAside("Fund", 0, -20_000)]},
+            {"reserve_added": -1},
+        ]
+        for changes in fine:
+            with self.subTest(changes=changes):
+                html = month_html("2030-01", make_summary(**changes), make_insights())
+                self.assertNotIn(RED, html)
+        for changes in problems:
+            with self.subTest(changes=changes):
+                html = month_html("2030-01", make_summary(**changes), make_insights())
+                self.assertEqual(html.count(RED), 1)
 
     def test_text_and_html_show_the_same_notes(self):
         cycle = make_alert(TODAY).cycle
         cycle.subscription = Subscription(name="Music")
-        summary = make_summary(flexible_received=70_000, unpaid=[cycle])
+        summary = make_summary(
+            reserve_added=150_000, reserve_spent=5_000, flexible_received=70_000, unpaid=[cycle]
+        )
 
         for report in (month_report(summary), month_html("2030-01", summary, make_insights())):
-            self.assertIn("Left over: ₹1,500.00, including ₹700.00 of flexible income", report)
+            self.assertIn(
+                "Left over for the reserve: ₹1,500.00, including ₹700.00 of flexible income", report
+            )
+            self.assertIn("Paid from the reserve: ₹50.00", report)
             self.assertIn("Unpaid: Music, due 15 January 2030", report)
 
-    def test_using_more_than_was_received_is_said(self):
-        text = month_report(make_summary(income_received=10_000))
+    def test_flexible_income_that_was_used_is_not_left_over(self):
+        text = month_report(make_summary(reserve_added=30_000, flexible_received=70_000))
 
-        self.assertIn("You used ₹300.00 more than you received.", text)
+        self.assertTrue(text.endswith("Left over for the reserve: ₹300.00"))
+
+    def test_using_more_than_was_received_is_said(self):
+        text = month_report(make_summary(reserve_added=-30_000))
+
+        self.assertIn(
+            "You used ₹300.00 more than you received, so the reserve pays for it.", text
+        )
+        self.assertNotIn("Left over", text)
+
+    def test_nothing_left_over_needs_no_note(self):
+        text = month_report(make_summary(reserve_added=0))
+
+        self.assertNotIn("reserve", text)
 
     def test_text_lines_up(self):
-        first, income, food, *_ = month_report(make_summary()).splitlines()
+        lines = month_report(make_summary(reserve_added=0)).splitlines()
 
-        self.assertEqual({len(first), len(income), len(food)}, {75})
+        self.assertEqual({len(line) for line in lines if line}, {75})
 
 
 class MonthInsightsTest(unittest.TestCase):
@@ -149,7 +208,7 @@ class MonthInsightsTest(unittest.TestCase):
         insights = make_insights(
             changes=[CategoryChange("Food", 5_000), CategoryChange("Fuel", -2_000)],
             goals=[GoalProgress(goal, 25_000, 1_000, False, date(2031, 3, 1))],
-            savings=Savings([], [Asset("Fund", 90_000, None, None)]),
+            savings=Savings(120_000, [], [Asset("Fund", 90_000, None, None)]),
             large_payments=[cycle],
         )
         text = month_email_text(make_summary(), insights)
@@ -161,7 +220,9 @@ class MonthInsightsTest(unittest.TestCase):
             "₹50.00 more",
             "₹20.00 less",
             "Savings and investments",
+            "₹1,200.00",
             "₹900.00",
+            "₹2,100.00",
             "25%, reached by Mar 2031",
             "₹99.50 on 10 February 2030",
             "pennywise close 2030-01",
@@ -184,8 +245,7 @@ class MonthInsightsTest(unittest.TestCase):
             self.assertNotIn(title, text)
 
     def test_next_steps_say_what_is_left_before_closing(self):
-        short = EnvelopeResult(Envelope(name="Repairs"), opening=0, added=100, spent=300)
-        result = next_steps(make_insights(unpaid_count=2, short_envelopes=[short]))
+        result = next_steps(make_insights(unpaid_count=2))
 
         self.assertEqual(result.intro, "Before you close January 2030:")
         self.assertEqual(
@@ -193,12 +253,10 @@ class MonthInsightsTest(unittest.TestCase):
             [
                 "pennywise tx list 2030-01",
                 'pennywise subs pay "NAME"',
-                "pennywise plan save FILE",
                 "pennywise close 2030-01",
             ],
         )
         self.assertIn("2 payments are still unpaid", result.steps[1].text)
-        self.assertIn("Repairs envelope is ₹2.00 short", result.steps[2].text)
 
     def test_one_unpaid_payment_reads_naturally(self):
         steps = next_steps(make_insights(unpaid_count=1)).steps
@@ -208,11 +266,11 @@ class MonthInsightsTest(unittest.TestCase):
     def test_ready_month_only_needs_a_check_and_the_close(self):
         self.assertEqual(len(next_steps(make_insights()).steps), 2)
 
-    def test_closed_month_points_to_money_that_is_left(self):
-        result = next_steps(make_insights(is_closed=True, to_assign=5_000))
+    def test_closed_month_says_what_the_reserve_can_do(self):
+        result = next_steps(make_insights(is_closed=True, savings=Savings(5_000, [], [])))
 
+        self.assertIn("Your reserve can do more", result.intro)
         self.assertIn("₹50.00", result.steps[0].text)
-        self.assertIn("pennywise assign", result.steps[0].command)
 
     def test_closed_month_has_nothing_left_to_do(self):
         insights = make_insights(is_closed=True, unpaid_count=2)
@@ -234,9 +292,8 @@ class DashboardTextTest(unittest.TestCase):
             planned=50_000,
             alerts=[make_alert(TODAY)],
             goals=[GoalProgress(goal, 25_000, 1_000, False, date(2031, 3, 1))],
-            savings=Savings([], [Asset("Fund", 90_000, None, None)]),
+            savings=Savings(5_000, [make_progress("Rainy day", 25_000)], []),
             large_payments=[],
-            to_assign=5_000,
         )
         text = dashboard_text(dashboard, TODAY)
 
@@ -245,20 +302,20 @@ class DashboardTextTest(unittest.TestCase):
             "₹100.00 is left",
             "Total due",
             "25%",
-            "₹900.00",
-            "₹50.00 is left over",
+            "₹250.00, 25% of its goal, reached by Mar 2031",
+            "The reserve holds ₹50.00, and Rainy day is at 25%.",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
         self.assertNotIn("Large payments", text)
 
     def test_empty_database_says_what_to_do(self):
-        nothing = Dashboard("2030-01", None, None, [], [], Savings([], []), [], to_assign=0)
+        nothing = Dashboard("2030-01", None, None, [], [], Savings(0, [], []), [])
         text = dashboard_text(nothing, TODAY)
 
         self.assertIn("pennywise plan save FILE", text)
         self.assertIn("Nothing needs attention.", text)
-        self.assertNotIn("Money to assign", text)
+        self.assertNotIn("What to do next", text)
 
 
 def make_progress(name: str, saved: int) -> GoalProgress:
@@ -273,7 +330,7 @@ def make_holding(value: int = 115_000, note: str | None = "Market went up") -> H
 class SavingsTextTest(unittest.TestCase):
     def test_savings_and_investments_are_listed_and_added_up(self):
         fund = Asset("Fund", 115_000, make_holding(), make_progress("Shares", 115_000))
-        text = savings_text(Savings([make_progress("Reserve", 25_000)], [fund]))
+        text = savings_text(Savings(30_000, [make_progress("Rainy day", 25_000)], [fund]))
 
         for expected in (
             "25% of ₹1,000.00, reached by Mar 2031",
@@ -282,28 +339,111 @@ class SavingsTextTest(unittest.TestCase):
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
-        self.assertEqual(text.splitlines()[-1].split(), ["Total", "₹1,400.00"])
+        parts = [part.splitlines()[0].split() for part in text.split("\n\n")]
+        self.assertEqual(
+            parts, [["Reserve", "₹300.00"], ["Savings"], ["Investments"], ["Total", "₹1,700.00"]]
+        )
 
     def test_possible_double_counting_is_pointed_out_once(self):
         goals = [Asset(n, 1, None, make_progress(n, 1)) for n in ("Gold", "Shares")]
         free = Asset("Fund", 115_000, make_holding(note=None), None)
 
-        text = savings_text(Savings([], [free, *goals]))
+        text = savings_text(Savings(0, [], [free, *goals]))
 
         self.assertEqual(text.count("pennywise goal edit"), 1)
         self.assertIn('"Gold" --account "Fund"', text)
-        self.assertNotIn("pennywise goal edit", savings_text(Savings([], goals)))
+        self.assertNotIn("pennywise goal edit", savings_text(Savings(0, [], goals)))
 
     def test_nothing_yet(self):
-        self.assertEqual(savings_text(Savings([], [])), "No savings or investments yet.")
+        lines = [line.split() for line in savings_text(Savings(0, [], [])).splitlines()]
+        self.assertEqual(lines[:3], [["Reserve", "₹0.00"], [], ["Total", "₹0.00"]])
 
     def test_reports_show_the_last_edit_of_an_investment(self):
         fund = Asset("Fund", 115_000, make_holding(), None)
-        insights = make_insights(savings=Savings([], [fund]))
+        insights = make_insights(savings=Savings(0, [], [fund]))
         expected = "₹1,150.00, last edit +15%"
 
         self.assertIn(expected, month_email_text(make_summary(), insights))
         self.assertIn(expected, month_html("2030-01", make_summary(), insights))
+
+
+class ReserveAdviceTest(unittest.TestCase):
+    def test_emergency_fund_comes_first(self):
+        fund = Asset("Fund", 115_000, make_holding(), None)
+        savings = Savings(
+            5_000, [make_progress("Full", 100_000), make_progress("Rainy day", 99_999)], [fund]
+        )
+
+        self.assertEqual(
+            reserve_advice(savings).command, 'pennywise reserve give AMOUNT --goal "Rainy day"'
+        )
+
+    def test_then_an_investment(self):
+        full = [make_progress("Rainy day", 100_000)]
+        fund = Asset("Fund", 115_000, make_holding(), None)
+        # A goal that is not kept in an account cannot get invested money.
+        goal = Asset("Gold", 1, None, make_progress("Gold", 1))
+
+        self.assertIn("--invest", reserve_advice(Savings(5_000, full, [fund])).command)
+        self.assertEqual(
+            reserve_advice(Savings(5_000, full, [goal])).command, 'pennywise invest add "NAME"'
+        )
+
+    def test_empty_reserve_can_do_nothing(self):
+        for held in (0, -5_000):
+            with self.subTest(held=held):
+                self.assertIsNone(reserve_advice(Savings(held, [], [])))
+
+
+class ReserveHistoryTest(unittest.TestCase):
+    def entry(self, amount: int, **details) -> ReserveEntry:
+        return ReserveEntry(id=12, entry_date=TODAY, amount_paise=amount, **details)
+
+    def expense(self, note: str | None) -> Transaction:
+        return Transaction(
+            direction=TxnDirection.outflow,
+            category=ExpenseCategory(name="Household"),
+            description=note,
+        )
+
+    def test_every_kind_of_entry_says_where_the_money_came_from_or_went(self):
+        goal = Goal(name="Rainy day")
+        transfer = Transaction(
+            direction=TxnDirection.transfer,
+            counter_account=Account(name="Fund"),
+            description="From the reserve",
+        )
+        cases = [
+            (self.entry(100, month="2030-01"), "January 2030 left over"),
+            (self.entry(-100, month="2030-01"), "January 2030 used more than it received"),
+            (self.entry(-100, contribution=GoalContribution(goal=goal)), "to Rainy day"),
+            (
+                self.entry(100, contribution=GoalContribution(goal=goal), note="Enough"),
+                "from Rainy day  Enough",
+            ),
+            (self.entry(-100, transaction=self.expense(None)), "Household"),
+            (self.entry(-100, transaction=self.expense("Plumber")), "Household  Plumber"),
+            (self.entry(-100, transaction=transfer), "to Fund"),
+            (self.entry(100, note="Counted it"), "Counted it"),
+            (self.entry(100), "entered by hand"),
+        ]
+        for entry, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(describe_reserve_entry(entry), expected)
+
+    def test_a_long_note_leaves_the_columns_intact(self):
+        long = self.entry(-12_345_678, note="because " * 40 + "\nof this")
+        steps = [ReserveStep(self.entry(100), 100), ReserveStep(long, -12_345_578)]
+
+        header, first, second, *notes = reserve_history_text(steps).splitlines()
+
+        width = len(header)
+        self.assertEqual(first[:width].split(), ["12", "2030-01-15", "+₹1.00", "₹1.00"])
+        self.assertTrue(first[:width].endswith("  ₹1.00"))
+        self.assertTrue(second[:width].endswith("  -₹1,23,456.78   -₹1,23,455.78"))
+        self.assertGreater(len(notes), 1)
+        self.assertTrue(all(note.startswith(" " * 7) and len(note) <= 80 for note in notes))
+        self.assertTrue(notes[-1].endswith("of this"))
 
 
 class OtherTextTest(unittest.TestCase):

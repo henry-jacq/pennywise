@@ -8,14 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.months import month_bounds, month_of
 from app.models import AllocationPlan, BillingCycle, CycleStatus, PlanStatus, Subscription
 from app.services.alerts import Alert, payment_alerts
-from app.services.assigning import money_to_assign
 from app.services.billing import add_months
-from app.services.closing import (
-    EnvelopeResult,
-    MonthSummary,
-    is_category_spending,
-    summarise_month,
-)
+from app.services.closing import MonthSummary, is_category_spending, summarise_month
 from app.services.goals import GoalProgress
 from app.services.planning import find_plan
 from app.services.savings import Savings, goal_progress, purchase_goals, savings_overview
@@ -47,8 +41,6 @@ class MonthInsights:
     savings: Savings
     large_payments: list[BillingCycle]
     unpaid_count: int
-    short_envelopes: list[EnvelopeResult]
-    to_assign: int
 
 
 @dataclass
@@ -62,7 +54,6 @@ class Dashboard:
     goals: list[GoalProgress]
     savings: Savings
     large_payments: list[BillingCycle]
-    to_assign: int
 
 
 def build_dashboard(
@@ -79,7 +70,6 @@ def build_dashboard(
         large_payments=large_payments(
             subscriptions, today, add_months(month_bounds(month)[1], MONTHS_AHEAD)
         ),
-        to_assign=money_to_assign(session),
     )
     plan = find_plan(session, month)
     if plan:
@@ -109,10 +99,6 @@ def month_insights(
         savings=savings_overview(session, today),
         large_payments=large_payments(subscriptions, end, add_months(end, MONTHS_AHEAD)),
         unpaid_count=len(summary.unpaid),
-        short_envelopes=[
-            e for e in summary.envelopes if e.balance < 0 and not e.envelope.allow_negative
-        ],
-        to_assign=money_to_assign(session),
     )
 
 
