@@ -247,6 +247,61 @@ class MergeTest(DatabaseTestCase):
         self.assertEqual(invested.transaction.counter_account, fund)
         self.assertEqual(invested.transaction.amount_paise, 20_000)
 
+    def test_equal_amounts_for_one_goal_are_refused(self):
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        changes = [
+            lambda: contribute(goal, 10_000, TODAY),
+            lambda: give(self.session, 10_000, goal, TODAY),
+        ]
+        for change in changes:
+            with self.subTest(change=change):
+                attempt = self.session.begin_nested()
+                before = set(self.folder.iterdir())
+                self.on_phone(change)
+                change()
+
+                # Two entries of 100 each, but the goal would hold only one of them.
+                self.assert_refused("both changed what Rainy day fund holds")
+
+                attempt.rollback()
+                self.session.expire_all()
+                for path in set(self.folder.iterdir()) - before:
+                    path.unlink()
+
+    def test_removed_goal_entries_are_not_mixed_up_with_others(self):
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        contribute(goal, 30_000, TODAY)
+        first, second = (give(self.session, 10_000, goal, TODAY) for _ in range(2))
+        self.sync("laptop")
+        cases = [
+            ("one removes, one takes out", lambda: contribute(goal, -10_000, TODAY)),
+            ("each removes another one", lambda: take_back(self.session, second)),
+        ]
+        for name, on_laptop in cases:
+            with self.subTest(name):
+                attempt = self.session.begin_nested()
+                before = set(self.folder.iterdir())
+                self.on_phone(lambda: take_back(self.session, first))
+                on_laptop()
+                self.assert_refused("both changed what Rainy day fund holds")
+
+                attempt.rollback()
+                self.session.expire_all()
+                for path in set(self.folder.iterdir()) - before:
+                    path.unlink()
+
+    def test_same_gift_taken_back_twice_is_taken_back_once(self):
+        goal = find_by_name(self.session, Goal, "Rainy day fund")
+        entry = give(self.session, 10_000, goal, TODAY)
+        self.sync("laptop")
+
+        self.on_phone(lambda: take_back(self.session, entry))
+        take_back(self.session, entry)
+        self.spend("5", "laptop")
+        self.sync("laptop")
+
+        self.assertEqual((goal.current_amount_paise, reserve_balance(self.session)), (0, 200_000))
+
     def test_device_that_still_has_envelopes_is_combined(self):
         [version] = read_versions(self.folder)
         old_data = with_envelopes(version.data)
