@@ -1,6 +1,7 @@
 """`pennywise subs`: track subscriptions."""
 
 from calendar import month_abbr
+from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Annotated
 
@@ -18,7 +19,9 @@ from app.services.alerts import payment_alerts
 from app.services.billing import cash_by_month, cost_by_month, planned_until
 from app.services.subscriptions import RUNNING, synced_subscriptions
 
-subs_app = typer.Typer(no_args_is_help=True, help="Track subscriptions.")
+subs_app = typer.Typer(
+    no_args_is_help=True, help="Track subscriptions and regular investments (SIPs)."
+)
 subs_app.add_typer(change_app)  # no name, so its commands appear directly under subs
 
 Year = Annotated[int, typer.Argument(min=2000, max=2100, help="Year to show.")]
@@ -31,15 +34,16 @@ SPIKE_FACTOR = 2
 
 @subs_app.command("list")
 def subs_list() -> None:
-    """Show each active subscription and what it costs per month."""
+    """Show what each active subscription costs per month, and what you invest each month."""
     with SessionLocal() as session:
-        monthly_costs = {
-            sub.name: sub.monthly_accrual_paise() for sub in _active_subscriptions(session)
-        }
+        running = _active_subscriptions(session)
+        costs = _monthly_amounts(sub for sub in running if sub.investment is None)
+        invested = _monthly_amounts(sub for sub in running if sub.investment)
 
-    for name, paise in monthly_costs.items():
-        typer.echo(f"{name:<30} {format_inr(paise):>14}")
-    typer.echo(f"{'Total per month':<30} {format_inr(sum(monthly_costs.values())):>14}")
+    _print_monthly(costs)
+    if invested:
+        typer.echo("\nInvested each month")
+        _print_monthly(invested)
 
 
 @subs_app.command("upcoming")
@@ -68,7 +72,7 @@ def subs_upcoming(
 @subs_app.command("calendar")
 @show_problems()
 def subs_calendar(year: Year) -> None:
-    """Show the cash needed each month and flag expensive months."""
+    """Show the cash needed each month, also for SIPs, and flag expensive months."""
     today = date.today()
     with SessionLocal() as session:
         cash = cash_by_month(synced_subscriptions(session, today), year)
@@ -83,7 +87,7 @@ def subs_calendar(year: Year) -> None:
 @subs_app.command("accrual")
 @show_problems()
 def subs_accrual(year: Year) -> None:
-    """Show the cost of each month, with payments spread over what they cover."""
+    """Show the cost of each month, with payments spread over what they cover. No SIPs."""
     today = date.today()
     with SessionLocal() as session:
         cost = cost_by_month(synced_subscriptions(session, today), year)
@@ -92,11 +96,12 @@ def subs_accrual(year: Year) -> None:
 
 @subs_app.command("review")
 def subs_review() -> None:
-    """Show what each subscription costs per year next to how much you use it."""
+    """Show what each subscription costs per year next to how much you use it. No SIPs."""
     with SessionLocal() as session:
         rows = [
             (sub.annual_cost_paise(), sub.name, sub.utilization)
             for sub in _active_subscriptions(session)
+            if sub.investment is None
         ]
     for cost, name, use in sorted(rows, key=lambda row: row[0], reverse=True):
         typer.echo(f"{name:<30} {format_inr(cost):>14}  {_describe_use(use)}")
@@ -121,6 +126,16 @@ def _active_subscriptions(session: Session) -> list[Subscription]:
         .order_by(Subscription.name)
     )
     return list(session.scalars(query))
+
+
+def _monthly_amounts(subscriptions: Iterable[Subscription]) -> dict[str, int]:
+    return {sub.name: sub.monthly_accrual_paise() for sub in subscriptions}
+
+
+def _print_monthly(amounts: dict[str, int]) -> None:
+    for name, paise in amounts.items():
+        typer.echo(f"{name:<30} {format_inr(paise):>14}")
+    typer.echo(f"{'Total per month':<30} {format_inr(sum(amounts.values())):>14}")
 
 
 def _describe_use(use: int | None) -> str:

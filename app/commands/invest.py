@@ -9,14 +9,36 @@ from app.cli.options import PastDate, parse_amount_or_zero
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
-from app.models import Account
+from app.models import Account, AccountType
 from app.reports.text import describe_edit
+from app.schemas import AccountCreate, SeedData
 from app.services.accounts import find_holding, holdings, record_value
 from app.services.lookup import find_by_name
+from app.services.seed import seed
 
 invest_app = typer.Typer(
     no_args_is_help=True, help="Track investments. Each one is an account of the type broker."
 )
+
+
+@invest_app.command("add")
+@show_problems()
+def invest_add(
+    name: str,
+    note: Annotated[str | None, typer.Option(help="What it is, or why you chose it.")] = None,
+) -> None:
+    """Add an investment, such as a fund or an account with a broker."""
+    investment = AccountCreate(name=name, type=AccountType.broker, notes=note)
+    with SessionLocal.begin() as session:
+        if not seed(session, SeedData(accounts=[investment])):  # it only adds new names
+            raise ValueError(f"{investment.name!r} already exists")
+    target = f'"{investment.name}"'
+    typer.echo(f"Added {investment.name}. To put money in:")
+    typer.echo(f'  from savings  pennywise reserve give AMOUNT --invest {target} --account "BANK"')
+    typer.echo(f'  from income   pennywise tx add AMOUNT --to {target} --account "BANK"')
+    typer.echo(f'  as a SIP      pennywise subs add "SIP NAME" AMOUNT --invest {target}')
+    typer.echo("To record what it is worth, now and later:")
+    typer.echo(f'  pennywise invest value {target} RUPEES --note "WHY"')
 
 
 @invest_app.command("list")
@@ -29,6 +51,9 @@ def invest_list() -> None:
             if holding.edits:
                 line += f"  edited {describe_edit(holding.edits[-1])}"
             typer.echo(line)
+    if not found:
+        typer.echo('No investments yet. Add one with: pennywise invest add "NAME"')
+        return
     typer.echo(f"{'Total':<20} {format_inr(sum(holding.value for holding in found)):>14}")
     typer.echo('To invest more: pennywise tx add AMOUNT --to "NAME" --account "YOUR BANK"')
 

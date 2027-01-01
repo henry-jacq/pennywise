@@ -1,4 +1,4 @@
-"""The `pennywise subs` commands that change a subscription."""
+"""The `pennywise subs` commands that add or change a subscription."""
 
 from datetime import date, datetime
 from typing import Annotated
@@ -8,12 +8,21 @@ import typer
 from app.cli.options import PaidAmount, PastDate, parse_amount
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
-from app.core.money import format_inr
-from app.models import CycleStatus, LapseImpact, Subscription
+from app.core.money import format_inr, to_rupees
+from app.models import CycleStatus, LapseImpact, PaymentMode, Subscription
+from app.schemas import SubscriptionCreate
 from app.services.billing import next_open_cycle
 from app.services.closing import require_open_month
 from app.services.lookup import find_by_name
-from app.services.subscriptions import cancel, change_price, pause, resume, synced_subscription
+from app.services.subscriptions import (
+    add_subscription,
+    cancel,
+    change_price,
+    only_paying_account,
+    pause,
+    resume,
+    synced_subscription,
+)
 from app.services.transactions import pay_cycle
 
 change_app = typer.Typer()
@@ -22,6 +31,56 @@ Amount = Annotated[
     int | None,
     typer.Option(parser=parse_amount, metavar="RUPEES", help="Default: the expected price."),
 ]
+
+
+@change_app.command("add")
+@show_problems()
+def subs_add(
+    name: str,
+    amount: PaidAmount,
+    category: Annotated[str | None, typer.Option(help="What it is a cost of.")] = None,
+    invest: Annotated[
+        str | None, typer.Option(help="The investment that gets the money, for a SIP.")
+    ] = None,
+    account: Annotated[
+        str | None, typer.Option(help="The account that pays. Optional if you have only one.")
+    ] = None,
+    every: Annotated[
+        int, typer.Option(min=1, max=120, metavar="MONTHS", help="Months between payments.")
+    ] = 1,
+    first: Annotated[
+        datetime | None,
+        typer.Option(formats=["%Y-%m-%d"], help="The first payment to record. Default: today."),
+    ] = None,
+) -> None:
+    """Add a subscription, or a regular investment (SIP). Give one of --category or --invest."""
+    if bool(category) == bool(invest):
+        raise ValueError("give one of --category or --invest")
+    today = date.today()
+    with SessionLocal.begin() as session:
+        entry = SubscriptionCreate(
+            name=name,
+            category=category,
+            investment=invest,
+            account=account or only_paying_account(session).name,
+            amount=to_rupees(amount),
+            billing_interval_count=every,
+            coverage_months=every,
+            anchor_date=first.date() if first else today,
+            payment_mode=PaymentMode.auto_debit,
+        )
+        require_open_month(session, entry.anchor_date)
+        overdue = _overdue_dates(add_subscription(session, entry, today), today)
+    first_payment = f"The first payment of {format_inr(entry.amount)}"
+    typer.echo(f"Added {entry.name}. {first_payment} is due on {entry.anchor_date}.")
+    typer.echo(f'After paying, record it with: pennywise subs pay "{entry.name}"')
+    if entry.investment:
+        typer.echo(f"That moves the money to {entry.investment}.")
+    if overdue:
+        typer.echo(
+            f"Unpaid so far: {overdue}. "
+            f"Record each one with the day you paid it, such as: --on {entry.anchor_date}"
+        )
 
 
 @change_app.command("pay")
@@ -45,9 +104,14 @@ def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
             f"Mark {name}, due {cycle.due_date}, as paid: {format_inr(paid)} on {paid_on}?",
             abort=True,
         )
-        pay_cycle(session, cycle, paid, paid_on)
+        goals = [entry.goal.name for entry in pay_cycle(session, cycle, paid, paid_on)]
         message = _next_payment(subscription)
+        investment = subscription.investment.name if subscription.investment else None
     typer.echo(message)
+    if investment:
+        typer.echo(f"{format_inr(paid)} moved to {investment}.")
+    for goal in goals:
+        typer.echo(f"This also counts for your goal {goal}.")
 
 
 @change_app.command("edit")
@@ -88,7 +152,9 @@ def subs_price(
     amount: PaidAmount,
     start: Annotated[
         datetime | None,
-        typer.Option("--from", formats=["%Y-%m-%d"], help="First day of the price. Default: today."),
+        typer.Option(
+            "--from", formats=["%Y-%m-%d"], help="First day of the price. Default: today."
+        ),
     ] = None,
 ) -> None:
     """Change the price of payments due from a date."""

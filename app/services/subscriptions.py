@@ -1,4 +1,4 @@
-"""Load subscriptions with up-to-date cycles, and change their status or price."""
+"""Load subscriptions with up-to-date cycles, add them, and change their status or price."""
 
 from datetime import date, timedelta
 
@@ -9,15 +9,20 @@ from app.models import (
     Account,
     AccountType,
     CycleStatus,
+    ExpenseCategory,
     PriceChangeReason,
     Subscription,
     SubscriptionPrice,
     SubscriptionStatus,
 )
-from app.services.billing import open_new_period, sync_cycles
+from app.schemas import SubscriptionCreate
+from app.services.accounts import require_investment
+from app.services.billing import add_months, open_new_period, planned_until, sync_cycles
 from app.services.lookup import find_by_name
 
 RUNNING = {SubscriptionStatus.active, SubscriptionStatus.trial}
+# How far back the first payment of a new subscription can be.
+MONTHS_BACK = 12
 
 
 def synced_subscriptions(session: Session, today: date) -> list[Subscription]:
@@ -41,6 +46,41 @@ def only_paying_account(session: Session) -> Account:
         names = ", ".join(account.name for account in accounts)
         raise ValueError(f"choose the account that pays with --account. Known: {names or 'none'}")
     return accounts[0]
+
+
+def add_subscription(session: Session, entry: SubscriptionCreate, today: date) -> Subscription:
+    """Start a subscription. The payment on its anchor date is the first one, and not paid yet."""
+    first_day = entry.anchor_date
+    earliest, end = add_months(today, -MONTHS_BACK), planned_until(today)
+    if not earliest <= first_day < end:
+        raise ValueError(f"the first payment must be on or after {earliest}, and before {end}")
+    if session.scalar(select(Subscription.id).where(Subscription.name == entry.name)):
+        raise ValueError(f"{entry.name!r} already exists")
+
+    category = find_by_name(session, ExpenseCategory, entry.category) if entry.category else None
+    investment = find_by_name(session, Account, entry.investment) if entry.investment else None
+    if investment:
+        require_investment(investment)
+    subscription = Subscription(
+        name=entry.name,
+        category=category,
+        investment=investment,
+        account=find_by_name(session, Account, entry.account),
+        billing_interval_count=entry.billing_interval_count,
+        billing_interval_unit=entry.billing_interval_unit,
+        coverage_months=entry.coverage_months,
+        payment_mode=entry.payment_mode,
+        status=entry.status,
+        prices=[
+            # Known from today, so the monthly cost shows before the first payment is due.
+            SubscriptionPrice(amount_paise=entry.amount, effective_from=min(first_day, today))
+        ],
+    )
+    session.add(subscription)
+    open_new_period(subscription, first_day)
+    # Planned from the first payment on, so none that is overdue by now is left out.
+    sync_cycles(subscription, min(first_day, today))
+    return subscription
 
 
 def pause(subscription: Subscription, today: date) -> None:

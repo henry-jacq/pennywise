@@ -323,6 +323,12 @@ class YearTotalsTest(unittest.TestCase):
 
         self.assertEqual(cash_by_month([self.quarterly], 2030)[2], 0)
 
+    def test_investing_takes_cash_but_costs_nothing(self):
+        self.quarterly.investment_id = 1
+
+        self.assertEqual(sum(cash_by_month([self.quarterly], 2030)), 4 * 30_000)
+        self.assertEqual(cost_by_month([self.quarterly], 2030), [0] * 12)
+
     def test_no_subscriptions(self):
         self.assertEqual(cash_by_month([], 2030), [0] * 12)
 

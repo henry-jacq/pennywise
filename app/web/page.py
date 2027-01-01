@@ -233,29 +233,56 @@ def transaction_type(transaction: Transaction) -> str:
 
 
 def show_subscriptions(subscriptions: list[Subscription], today: date) -> None:
-    running = [s for s in subscriptions if s.status in RUNNING]
-    costs = {s.name: monthly_cost_change(s, today) for s in running}
+    running = sorted((s for s in subscriptions if s.status in RUNNING), key=lambda s: s.name)
+    show_costs([s for s in running if s.investment is None], today)
+    show_regular_investments([s for s in running if s.investment], today)
+
+
+def show_costs(subscriptions: list[Subscription], today: date) -> None:
+    costs = {s.name: monthly_cost_change(s, today) for s in subscriptions}
     show_metric(
         "All subscriptions, per month",
         total_change(costs.values()),
         "the prices a month ago",
         more_is_good=False,
     )
-    rows: Table = []
-    for subscription in sorted(running, key=lambda s: s.name):
-        cycle = next_open_cycle(subscription)
-        rows.append(
+    rows: Table = [
+        {
+            "Name": subscription.name,
+            "Per month": format_inr(costs[subscription.name].now),
+            "Change": describe(costs[subscription.name]),
+            "Per year": format_inr(subscription.annual_cost_paise(today)),
+            **next_payment(subscription),
+            "Use": f"{subscription.utilization} of 5" if subscription.utilization else "",
+        }
+        for subscription in subscriptions
+    ]
+    show_table(rows, "No subscriptions yet.", more_is_good=False)
+
+
+def show_regular_investments(subscriptions: list[Subscription], today: date) -> None:
+    st.subheader("Regular investments (SIP)")
+    st.caption("You keep this money, so it is not part of the cost above.")
+    show_table(
+        [
             {
                 "Name": subscription.name,
-                "Per month": format_inr(costs[subscription.name].now),
-                "Change": describe(costs[subscription.name]),
-                "Per year": format_inr(subscription.annual_cost_paise(today)),
-                "Next payment": format_inr(cycle.expected_amount_paise) if cycle else "",
-                "Due": long_date(cycle.due_date) if cycle else "",
-                "Use": f"{subscription.utilization} of 5" if subscription.utilization else "",
+                "Into": subscription.investment.name,
+                "Per month": format_inr(subscription.monthly_accrual_paise(today)),
+                **next_payment(subscription),
             }
-        )
-    show_table(rows, "No subscriptions yet.", more_is_good=False)
+            for subscription in subscriptions
+        ],
+        "No regular investments yet.",
+    )
+
+
+def next_payment(subscription: Subscription) -> dict[str, str]:
+    cycle = next_open_cycle(subscription)
+    return {
+        "Next payment": format_inr(cycle.expected_amount_paise) if cycle else "",
+        "Due": long_date(cycle.due_date) if cycle else "",
+    }
 
 
 def show_savings(session: Session, today: date) -> None:

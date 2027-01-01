@@ -80,6 +80,39 @@ class TransactionCommandTest(unittest.TestCase):
                 self.assertIn(message, result.output)
 
 
+class SubscriptionCommandTest(unittest.TestCase):
+    def test_a_new_one_has_one_purpose(self):
+        for options in ([], ["--category", "A", "--invest", "B"]):
+            with self.subTest(options=options):
+                result = CliRunner().invoke(cli, ["subs", "add", "Gym", "100", *options])
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn("give one of --category or --invest", result.output)
+
+    def test_bad_input_is_rejected(self):
+        cases = [
+            (["0"], "more than zero"),
+            (["1.234"], "invalid amount"),
+            (["100", "--every", "0"], "--every"),
+            (["100", "--every", "121"], "--every"),
+            (["100", "--first", "tomorrow"], "--first"),
+        ]
+        for arguments, message in cases:
+            with self.subTest(arguments=arguments):
+                command = ["subs", "add", "Gym", *arguments, "--category", "A"]
+                result = CliRunner().invoke(cli, command)
+                self.assertEqual(result.exit_code, 2)
+                self.assertIn(message, result.output)
+
+
+class InvestCommandTest(unittest.TestCase):
+    def test_bad_name_is_rejected(self):
+        for name in ("", " ", "A" * 51):
+            with self.subTest(name=name):
+                result = CliRunner().invoke(cli, ["invest", "add", name])
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn("name: ", result.output)
+
+
 class ReserveCommandTest(unittest.TestCase):
     def test_money_goes_to_one_target(self):
         for options in ([], ["--account", "A"], ["--goal", "A", "--invest", "B"]):

@@ -28,6 +28,12 @@ class PaymentAlertsTest(unittest.TestCase):
         names = [a.subscription.name for a in payment_alerts([soon, later, overdue], TODAY)]
         self.assertEqual(names, ["Overdue", "Soon"])
 
+    def test_regular_investment_is_included(self):
+        sip = make_subscription("SIP", TODAY)
+        sip.investment_id = 1
+
+        self.assertEqual(len(payment_alerts([sip], TODAY)), 1)
+
     def test_paid_subscription_is_silent(self):
         subscription = make_subscription("Paid", TODAY)
         subscription.cycles[0].status = CycleStatus.paid

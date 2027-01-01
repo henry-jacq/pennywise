@@ -301,6 +301,23 @@ class WebPageTest(DatabaseTestCase):
         food = self.table_with(page, "Actual")[1]
         self.assertEqual((food["Name"], food["Note"]), ("Food", "Overspent"))
 
+    def test_regular_investment_is_not_a_cost(self):
+        self.add_accounts()
+        self.subscribe("Lunch box", 90_000, category=self.food)
+        self.subscribe("Fund SIP", 200_000, investment=self.fund)
+
+        page = self.open_page()
+
+        self.assertEqual(self.metrics["All subscriptions, per month"].value, "₹900.00")
+        self.assertEqual([r["Name"] for r in self.table_with(page, "Per year")], ["Lunch box"])
+        [sip] = self.table_with(page, "Into")
+        self.assertEqual(
+            (sip["Name"], sip["Into"], sip["Per month"], sip["Next payment"]),
+            ("Fund SIP", "Fund", "₹2,000.00", "₹2,000.00"),
+        )
+        self.assertTrue(sip["Due"])
+        self.assertEqual(self.count(BillingCycle), 0)
+
     def test_nothing_to_compare_with_shows_no_change(self):
         self.add_accounts()
         self.spend("150", TODAY)
