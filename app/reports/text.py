@@ -272,14 +272,16 @@ def _block_text(block: Block) -> str:
 
 
 def savings_text(savings: Savings) -> str:
+    """The three parts of your savings: the reserve, goals and investments."""
     blocks = [_amount_line("Reserve", savings.reserve)]
     if savings.set_aside:
         lines = [_amount_line(p.goal.name, p.saved, _of_target(p)) for p in savings.set_aside]
-        blocks.append("\n".join(["Savings", *lines]))
+        blocks.append("\n".join(["Goals", *lines]))
     if savings.assets:
         lines = [line for asset in savings.assets for line in _asset_lines(asset)]
         blocks.append("\n".join(["Investments", *lines]))
-    blocks.append(_amount_line("Total", savings.total))
+    total = _amount_line("Total", savings.total)
+    blocks.append(f"{total}\nWhat you save up to buy has its own list: pennywise goal list")
     return "\n\n".join([*blocks, *_link_hint(savings)])
 
 

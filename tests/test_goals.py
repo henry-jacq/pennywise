@@ -36,11 +36,19 @@ class ObservedPaceTest(unittest.TestCase):
             ("only the last three", {"m2030_01": 9_000, "m2030_05": 300, "m2030_06": 300}, 200),
             ("stopped", {"m2030_01": 9_000}, 0),
             ("later months do not count", {"m2030_05": 300, "m2030_07": 900}, 300),
-            ("money taken out", {"m2030_05": 300, "m2030_06": -500}, -100),
+            ("money used", {"m2030_05": 300, "m2030_06": -500}, 300),
+            ("only money used", {"m2030_06": -500}, None),
         ]
         for name, months, pace in cases:
             with self.subTest(name):
                 self.assertEqual(observed_pace(contributions(**months), TODAY), pace)
+
+    def test_wrong_entry_that_was_taken_out_again_does_not_count(self):
+        entries = [("2030-05", 300), ("2030-06", 9_000), ("2030-06", -9_000), ("2030-06", 900)]
+        mistake = [GoalContribution(month=month, amount_paise=paise) for month, paise in entries]
+
+        self.assertEqual(observed_pace(mistake, TODAY), 600)
+        self.assertEqual(observed_pace(mistake[:3], TODAY), 300)
 
     def test_window_crosses_the_year(self):
         recent = contributions(m2029_11=300, m2029_12=300, m2030_01=300)
@@ -86,7 +94,6 @@ class ContributeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not hold that much"):
             contribute(goal, -501, TODAY)
         self.assertEqual(goal.current_amount_paise, 500)
-
 
     def test_emergency_fund_is_used_like_any_goal(self):
         goal = make_goal(saved=500, kind=GoalKind.emergency_fund)

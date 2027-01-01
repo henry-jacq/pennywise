@@ -335,6 +335,20 @@ class EmergencyFundTest(CommandTestCase):
         self.assertIn("Build that up first", self.run_command("reserve", "show"))
         self.assertNotIn("--inactive", self.run_command("goal", "withdraw", "Rainy day", "3000"))
 
+    def test_used_up_purchase_can_leave_the_list(self):
+        laptop = Goal(
+            name="Laptop",
+            kind=GoalKind.purchase,
+            target_amount_paise=500_000,
+            current_amount_paise=500_000,
+        )
+        self.session.add(laptop)
+        self.session.flush()
+
+        self.assertNotIn("--inactive", self.run_command("goal", "withdraw", "Laptop", "4000"))
+        output = self.run_command("goal", "withdraw", "Laptop", "1000")
+        self.assertIn('pennywise goal edit "Laptop" --inactive', output)
+
     def test_lower_target_moves_the_rest_to_the_reserve(self):
         edit = ("goal", "edit", "Rainy day", "--target", "3000")
 

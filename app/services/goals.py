@@ -88,10 +88,7 @@ def remove_contribution(session: Session, contribution: GoalContribution) -> Non
 def observed_pace(contributions: Iterable[GoalContribution], today: date) -> int | None:
     """Average contribution over recent months, or None before the first one."""
     this_month = month_of(today)
-    by_month: Counter[str] = Counter()
-    for contribution in contributions:
-        if contribution.month <= this_month:
-            by_month[contribution.month] += contribution.amount_paise
+    by_month = _added_by_month(c for c in contributions if c.month <= this_month)
     if not by_month:
         return None
 
@@ -100,6 +97,20 @@ def observed_pace(contributions: Iterable[GoalContribution], today: date) -> int
     recent = [month_of(add_months(today, -skip - offset)) for offset in range(PACE_MONTHS)]
     counted = [month for month in recent if month >= min(by_month)]
     return sum(by_month[month] for month in counted) // len(counted)
+
+
+def _added_by_month(contributions: Iterable[GoalContribution]) -> Counter[str]:
+    """What was set aside each month. Using the money later does not mean you save more slowly.
+
+    Taking out exactly what was added in the same month undoes a wrong entry, so neither counts.
+    """
+    entries = [(c.month, c.amount_paise) for c in contributions]
+    added = Counter(entry for entry in entries if entry[1] > 0)
+    added -= Counter((month, -amount) for month, amount in entries if amount < 0)
+    by_month: Counter[str] = Counter()
+    for (month, amount), count in added.items():
+        by_month[month] += amount * count
+    return by_month
 
 
 def forecast(goal: Goal, saved: int, today: date) -> GoalProgress:

@@ -22,6 +22,8 @@ A simple tool to track subscriptions, budgets, savings and spending.
 
 ## Changelog
 
+- **2026-12-31:** Using a goal's money no longer pushes back the date you reach it at your pace. `savings` lists the
+  reserve, goals and investments as three parts.
 - **2026-12-28:** One reserve replaces envelopes and `assign`. Added `reserve`, `tx add --from-reserve`, `invest add`,
   `subs add` and regular investments. Before updating, read
   [what happens to your envelopes](#from-a-version-with-envelopes).

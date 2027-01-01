@@ -341,8 +341,9 @@ class SavingsTextTest(unittest.TestCase):
                 self.assertIn(expected, text)
         parts = [part.splitlines()[0].split() for part in text.split("\n\n")]
         self.assertEqual(
-            parts, [["Reserve", "₹300.00"], ["Savings"], ["Investments"], ["Total", "₹1,700.00"]]
+            parts, [["Reserve", "₹300.00"], ["Goals"], ["Investments"], ["Total", "₹1,700.00"]]
         )
+        self.assertIn("pennywise goal list", text)
 
     def test_possible_double_counting_is_pointed_out_once(self):
         goals = [Asset(n, 1, None, make_progress(n, 1)) for n in ("Gold", "Shares")]

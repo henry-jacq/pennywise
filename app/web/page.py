@@ -293,8 +293,9 @@ def show_savings(session: Session, today: date) -> None:
     st.subheader("Reserve")
     show_reserve(session, today)
 
-    st.subheader("Savings")
-    show_goal_bars(savings.set_aside, goal_changes(session, today), "No savings yet.")
+    st.subheader("Goals")
+    st.caption("What you save up to buy has its own tab and is not in the total.")
+    show_goal_bars(savings.set_aside, goal_changes(session, today), "No emergency fund yet.")
 
     st.subheader("Investments")
     show_table([asset_row(asset) for asset in savings.assets], "No investments yet.", "Last edit")

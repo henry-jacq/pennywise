@@ -17,7 +17,7 @@ from app.cli.options import (
 from app.cli.problems import show_problems
 from app.core.db import SessionLocal
 from app.core.money import format_inr
-from app.models import Account, Goal
+from app.models import Account, Goal, GoalKind
 from app.reports.text import goal_eta
 from app.services.closing import require_open_month
 from app.services.editing import change
@@ -124,7 +124,11 @@ def _change_goal(name: str, amount_paise: int, day: date) -> None:
         goal = find_by_name(session, Goal, name)
         contribute(goal, amount_paise, day)
         saved, target = goal.current_amount_paise, goal.target_amount_paise
+        is_used_up = goal.kind == GoalKind.purchase and amount_paise < 0 and not saved
     typer.echo(f"{name}: {format_inr(saved)} of {format_inr(target)}.")
+    if is_used_up:
+        typer.echo("If you have bought it, take it off your list:")
+        typer.echo(f'  pennywise goal edit "{name}" --inactive')
 
 
 def _print_goal(progress: GoalProgress) -> None:
