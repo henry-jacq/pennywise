@@ -289,6 +289,28 @@ class CloseMonthTest(DatabaseTestCase):
             [(c.subscription.name, c.due_date) for c in found], [("Magazine", date(2031, 1, 1))]
         )
 
+    def test_payment_needs_the_months_it_is_for_open(self):
+        self.plan_file.month = "2030-02"
+        save_plan(self.session, build_plan(self.session, self.plan_file))
+        february = plan_to_close(self.session, "2030-02", date(2030, 3, 1))
+        close_month(
+            self.session, february, summarise_month(self.session, february, self.subscriptions)
+        )
+        self.session.flush()
+
+        # January is still open, but the payment is for February, which cannot count it any more.
+        cycle = next_open_cycle(self.subscriptions[0])
+        self.assertEqual(cycle.due_date, AFTER)
+        pay_cycle(self.session, cycle, 9_950, date(2030, 1, 30))
+        with self.assertRaisesRegex(ValueError, "2030-02 is closed"):
+            require_open_months(self.session, cycle.transaction)
+
+        # A regular investment is no cost of February, only money that moved in January.
+        fund, _ = self.add_fund()
+        cycle.subscription.category, cycle.subscription.investment = None, fund
+        self.session.flush()
+        require_open_months(self.session, cycle.transaction)
+
     def test_month_must_be_over_and_planned(self):
         with self.assertRaisesRegex(ValueError, "not over yet"):
             plan_to_close(self.session, MONTH, date(2030, 1, 31))

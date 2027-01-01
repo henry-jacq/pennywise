@@ -80,6 +80,7 @@ def tx_add(
         cycle = _ask_for_payment(session, transaction) if may_be_subscription else None
         if cycle:
             settle_cycle(cycle, transaction)
+            require_open_months(session, transaction)
         goals = [entry.goal.name for entry in record_transfer(session, transaction)]
         held = reserve_balance(session)
     typer.echo(f"Saved {format_inr(entry.amount)} on {entry.date}.")
@@ -115,8 +116,9 @@ def tx_delete(number: Annotated[int, typer.Argument(help="Number shown by tx lis
         cycle = transaction.billing_cycle
         if cycle:
             typer.echo(f"{cycle.subscription.name}, due {cycle.due_date}, becomes unpaid again.")
-        typer.confirm("Delete it?", abort=True)
         delete_transaction(session, transaction)
+        # Nothing is saved until the session ends, so answering no undoes it.
+        typer.confirm("Delete it?", abort=True)
     typer.echo("Deleted.")
 
 

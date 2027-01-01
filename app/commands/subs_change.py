@@ -12,7 +12,7 @@ from app.core.money import format_inr, to_rupees
 from app.models import CycleStatus, LapseImpact, PaymentMode, Subscription
 from app.schemas import SubscriptionCreate
 from app.services.billing import next_open_cycle
-from app.services.closing import require_open_month
+from app.services.closing import require_open_month, require_open_months
 from app.services.lookup import find_by_name
 from app.services.subscriptions import (
     add_subscription,
@@ -105,6 +105,8 @@ def subs_pay(name: str, amount: Amount = None, on: PastDate = None) -> None:
             abort=True,
         )
         goals = [entry.goal.name for entry in pay_cycle(session, cycle, paid, paid_on)]
+        if cycle.transaction:
+            require_open_months(session, cycle.transaction)
         message = _next_payment(subscription)
         investment = subscription.investment.name if subscription.investment else None
     typer.echo(message)

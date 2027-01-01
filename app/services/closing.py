@@ -82,8 +82,12 @@ def require_open_month(session: Session, day: date) -> None:
 
 
 def require_open_months(session: Session, transaction: Transaction) -> None:
-    """An expense spread over months changes all of them, so all must be open."""
-    for first_day, _ in spread_shares(transaction):
+    """A cost for several months changes all of them, so all must be open."""
+    shares = spread_shares(transaction)
+    cycle = transaction.billing_cycle
+    if cycle and cycle.subscription.investment_id is None:
+        shares += monthly_shares(cycle)
+    for first_day, _ in shares:
         require_open_month(session, first_day)
 
 
